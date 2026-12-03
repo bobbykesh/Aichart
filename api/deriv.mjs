@@ -113,14 +113,37 @@ async function probeHttps() {
 }
 
 // New API: symbol fields renamed + product_type not allowed on active_symbols.
+// The relay used to filter to forex only; that silently deleted Gold, Silver,
+// crypto and the cash indices from the picker even though the feed carries
+// them. It now keeps every REAL market: spot forex, spot metals, crypto and
+// cash indices. Deriv's synthetic/derived indices (market "synthetic_index")
+// and the basket symbols stay out, matching the browser-side filter in
+// index.single.html (assetClassOf / ASSET_CLASSES).
+const REAL_MARKETS = new Set(["forex", "commodities", "cryptocurrency", "indices"]);
 const FX_CURRENCIES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SGD", "HKD", "NOK", "SEK", "MXN", "ZAR", "PLN", "TRY", "CNH", "CZK", "HUF", "DKK", "ILS", "THB", "AED", "SAR"]);
-function isForexSymbol(s) {
-  const market = [s && s.market, s && s.underlying_symbol_type].filter(Boolean).join(" ").toLowerCase();
-  if (/\bforex\b|foreign exchange/.test(market)) return true;
+const METAL_ROOTS = ["XAU", "XAG", "XPT", "XPD"];
+
+function codeOf(s) {
+  const raw = (s && (s.symbol || s.underlying_symbol || s.display_name)) || "";
+  return String(raw).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function isRealMarket(s) {
+  const market = String((s && (s.market || s.underlying_symbol_type)) || "").toLowerCase();
+  const sub = String((s && s.submarket) || "").toLowerCase();
+  if (/synthetic|basket/.test(market) || /synthetic|basket/.test(sub)) return false;
+  if (REAL_MARKETS.has(market)) return true;
   if (market) return false;
-  let code = String((s && (s.symbol || s.underlying_symbol || s.display_name)) || "").toUpperCase();
-  code = code.replace(/[^A-Z]/g, "").replace(/^FRX/, "");
-  return code.length === 6 && FX_CURRENCIES.has(code.slice(0, 3)) && FX_CURRENCIES.has(code.slice(3, 6)) && code.slice(0, 3) !== code.slice(3, 6);
+  // no market tag: fall back to the symbol itself
+  const code = codeOf(s);
+  if (METAL_ROOTS.some((r) => code.indexOf(r) !== -1)) return true;
+  if (/BTC|ETH/.test(code)) return true;
+  const cur = code.replace(/^FRX/, "");
+  return (
+    cur.length === 6 &&
+    FX_CURRENCIES.has(cur.slice(0, 3)) &&
+    FX_CURRENCIES.has(cur.slice(3, 6)) &&
+    cur.slice(0, 3) !== cur.slice(3, 6)
+  );
 }
 function normalizeSymbols(data) {
   const list = data && data.active_symbols;
@@ -131,10 +154,13 @@ function normalizeSymbols(data) {
       s.display_name = s.underlying_symbol_name || s.underlying_symbol;
     }
     s.market = s.market || s.underlying_symbol_type || "";
+    // the browser uses pip_size to pick quote precision (Gold 2dp, BTC 3dp,
+    // EUR/USD 5dp) — carry it through the relay
+    if (s.pip_size === undefined && s.pip !== undefined) s.pip_size = s.pip;
     if (s.is_tradable === undefined && s.exchange_is_open !== undefined)
       s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
   }
-  data.active_symbols = list.filter(isForexSymbol);
+  data.active_symbols = list.filter(isRealMarket);
   return data;
 }
 
