@@ -105,6 +105,15 @@
   .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
 
   /* props */
+  /* closed-market access block */
+  .access-block{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:11px 13px;border-radius:11px;
+    background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.38)}
+  .access-block[hidden]{display:none}
+  .access-ico{font-size:15px;line-height:1.2}
+  .access-title{font-size:12.5px;font-weight:750;color:var(--amber2);margin-bottom:2px}
+  .access-msg{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+
   /* live readiness panel (no AI call) */
   .gate-panel{margin-top:14px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
   .gate-head{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;margin-bottom:8px}
@@ -414,6 +423,13 @@
             <div class="field" style="margin-top:12px">
               <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
               <textarea id="notes" placeholder="Optional context for this setup…"></textarea>
+            </div>
+            <div class="access-block" id="accessBlock" role="alert" hidden>
+              <span class="access-ico" aria-hidden="true">🔒</span>
+              <div class="access-body">
+                <div class="access-title" id="accessTitle">Market closed</div>
+                <div class="access-msg" id="accessMsg">Analysis is only available while the market is open.</div>
+              </div>
             </div>
             <button class="btn btn-primary btn-analyze" id="go">Check now</button>
             <div class="auto-status" id="autoStatus" role="status">Manual checks only — press Check now when you want a signal.</div>
@@ -1511,6 +1527,30 @@ function classifyInstrument(sym, props) {
   return ASSET_CLASSES[cls] ? cls : "unknown";
 }
 function classMeta(cls) { return ASSET_CLASSES[cls] || null; }
+/* ================= market-open gate =================
+   The single source of truth is the broker feed's own flag. Deriv reports
+   exchange_is_open per symbol and refreshes it live, so a 24/7 market (crypto)
+   keeps reporting open while a cash index or spot pair flips to closed at its
+   session break. No hardcoded schedules: those drift with DST and holidays. */
+function marketOpenState(props) {
+  if (!props) return { known: false, open: false, suspended: false, reason: "Market status not loaded yet." };
+  const suspended = props.is_trading_suspended === true ||
+    (props.is_trading_suspended === 1) || (props.is_trading_suspended === "1");
+  const rawOpen = typeof props.is_tradable !== "undefined" ? props.is_tradable : props.exchange_is_open;
+  const known = rawOpen === true || rawOpen === 1 || rawOpen === "1" ||
+                rawOpen === false || rawOpen === 0 || rawOpen === "0";
+  const open = known ? (rawOpen === true || rawOpen === 1 || rawOpen === "1") : false;
+  const name = props.display_name || props.symbol || "This market";
+  let reason = "";
+  if (suspended) reason = name + " is suspended by the broker right now.";
+  else if (!known) reason = "Market status not loaded yet.";
+  else if (!open) reason = name + " is closed — analysis is only available while the market is open.";
+  return { known, open, suspended, reason };
+}
+function marketIsOpen(props) {
+  const st = marketOpenState(props);
+  return st.known && st.open && !st.suspended;
+}
 function classLabelText(cls) {
   const m = ASSET_CLASSES[cls];
   return m ? "a " + m.noun : "an unconfirmed real-market instrument";
@@ -1947,6 +1987,28 @@ function buildMarketSelect() {
   const pick = listed.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
   if (pick) { sel.value = pick; subscribeInstrument(pick); }
 }
+/* The open/closed flag lives on active_symbols, not on the tick stream, so it
+   is re-read periodically. Cheap, and it means the block lifts on its own the
+   moment the market reopens — nothing to press. */
+function refreshMarketStatus() {
+  if (derivMode === "relay") {
+    relayFetch({ active_symbols: "brief", product_type: "basic" }).then(m => {
+      if (m && m.active_symbols) applySymbols(m.active_symbols);
+    }).catch(() => {});
+    return;
+  }
+  if (ws && ws.readyState === 1) derivSend({ active_symbols: "brief" });
+}
+function applySymbols(list) {
+  activeSymbols = normalizeActiveSymbols(list);
+  if (currentSym) {
+    const fresh = activeSymbols.find(x => x.symbol === currentSym);
+    if (fresh) currentProps = fresh;
+  }
+  buildMarketSelect();
+  renderAccessBlock();
+  renderGatePanel();
+}
 function subscribeInstrument(sym) {
   if (!sym) return;
   const selected = activeSymbols.find(s => s.symbol === sym) || sym;
@@ -1960,7 +2022,7 @@ function subscribeInstrument(sym) {
   queuedAutoCheck = false;
   updateSignalPreview("WAITING", "Press Check now to have the model assess this chart.");
   setAutoStatus("Manual checks only — press Check now when you want a signal.");
-  updateProps(); drawChart(); renderGatePanel();
+  updateProps(); drawChart(); renderGatePanel(); renderAccessBlock();
   if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
   if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
   if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
@@ -2043,6 +2105,36 @@ function updateHero() {
 function gateToneOf(verdict) {
   return verdict === "LONG" ? "up" : verdict === "SHORT" ? "down" : "flat";
 }
+/* ================= access block =================
+   Blocks analysis only. The market can always be selected and its chart always
+   watched — only the model call is withheld while the broker says it is shut. */
+function renderAccessBlock() {
+  const box = $("accessBlock");
+  const btn = $("go");
+  const hint = $("analyzeHint");
+  if (!box) return;
+  const st = marketOpenState(currentProps);
+  const blocked = !st.known || !st.open || st.suspended;
+  box.hidden = !blocked;
+  if (blocked) {
+    $("accessTitle").textContent = st.suspended ? "Market suspended" : (st.known ? "Market closed" : "Market status unknown");
+    $("accessMsg").textContent = blocked && st.known && !st.open && !st.suspended
+      ? st.reason + " The chart and live prices stay available; analysis unlocks by itself when the market reopens."
+      : st.reason;
+  }
+  if (btn) {
+    btn.disabled = blocked;
+    btn.title = blocked ? "Analysis is unavailable while this market is closed." : "";
+  }
+  if (hint) hint.hidden = blocked;
+  // the readiness panel must not advertise GO on a market that cannot be traded
+  if (blocked) {
+    const call = $("signalPreviewCall");
+    if (call) call.textContent = "BLOCKED";
+    const rows = $("gateRows");
+    if (rows) rows.innerHTML = `<div class="gate-row"><span class="gate-k">Access</span><span class="gate-v flat">BLOCKED</span><span class="gate-sub">${esc(st.reason)}</span></div>`;
+  }
+}
 function renderGatePanel() {
   const box = $("gateRows");
   if (!box) return;
@@ -2051,6 +2143,7 @@ function renderGatePanel() {
     box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
     return;
   }
+  if (!marketIsOpen(currentProps)) { renderAccessBlock(); return; }
   const slope = htfSlope();
   const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
   const row = (k, v, tone, sub) =>
@@ -2084,6 +2177,9 @@ function updateProps() {
   ];
   $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
   $("phSym").textContent = currentSym || "—";
+  const openState = marketOpenState(p);
+  const tickTimeEl = $("tickTime");
+  if (tickTimeEl) tickTimeEl.title = openState.known && !openState.open ? "Market closed — quote is the last traded price." : "";
   $("phName").textContent = (p && p.display_name) || "—";
   const meta = classMeta(cls);
   $("classChip").textContent = meta ? meta.chip : "Unknown";
@@ -2115,7 +2211,7 @@ function connectDeriv() {
   ws.onmessage = ev => {
     if (ev.data === "ping") { try { ws.send("pong"); } catch (_) {} return; }
     let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
-    if (m.active_symbols) { activeSymbols = normalizeActiveSymbols(m.active_symbols); buildMarketSelect(); return; }
+    if (m.active_symbols) { applySymbols(m.active_symbols); return; }
     if (m.candles) { onCandles(m); return; }
     if (m.tick) { onTick(m.tick, m.subscription); return; }
     if (m.error) { derivStatus("Couldn't load that market", "Deriv: " + (m.error.message || "")); }
@@ -2149,7 +2245,7 @@ function startRelay() {
   (async () => {
     try {
       const m = await relayFetch({ active_symbols: "brief", product_type: "basic" });
-      activeSymbols = normalizeActiveSymbols(m.active_symbols || []);
+      applySymbols(m.active_symbols || []);
       buildMarketSelect();
     } catch (e) { derivStatus("Live prices unavailable", "relay: " + e.message); }
   })();
@@ -2432,6 +2528,14 @@ async function analyze(fresh, options = {}) {
   if (panels.some(pp => !(barsByTf[pp.tf] || []).length)) {
     if (automatic) setAutoStatus("Waiting for live M5 and M1 candles to load.");
     else toast("Still loading candles…");
+    return;
+  }
+  // Hard block: a closed or suspended market never reaches the model.
+  if (mode === "scalping" && !marketIsOpen(currentProps)) {
+    const st = marketOpenState(currentProps);
+    if (automatic) setAutoStatus(st.reason);
+    else toast(st.reason);
+    renderAccessBlock();
     return;
   }
   const localKey = $("apiKey").value.trim();
@@ -2912,7 +3016,11 @@ window.addEventListener("resize", drawChart);
   probeServer();
   connectDeriv();
   drawChart();
+  renderAccessBlock();
   renderGatePanel();
+  // market status is not on the tick stream; re-read it so the block lifts by itself
+  setInterval(refreshMarketStatus, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMarketStatus(); });
 })();
 
 </script>

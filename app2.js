@@ -1,3 +1,35 @@
+function marketOpenState(props) {
+  if (!props) return { known: false, open: false, suspended: false, reason: "Market status not loaded yet." };
+  const suspended = props.is_trading_suspended === true ||
+    (props.is_trading_suspended === 1) || (props.is_trading_suspended === "1");
+  const rawOpen = typeof props.is_tradable !== "undefined" ? props.is_tradable : props.exchange_is_open;
+  const known = rawOpen === true || rawOpen === 1 || rawOpen === "1" ||
+                rawOpen === false || rawOpen === 0 || rawOpen === "0";
+  const open = known ? (rawOpen === true || rawOpen === 1 || rawOpen === "1") : false;
+  const name = props.display_name || props.symbol || "This market";
+  let reason = "";
+  if (suspended) reason = name + " is suspended by the broker right now.";
+  else if (!known) reason = "Market status not loaded yet.";
+  else if (!open) reason = name + " is closed — analysis is only available while the market is open.";
+  return { known, open, suspended, reason };
+}
+function marketIsOpen(props) {
+  const st = marketOpenState(props);
+  return st.known && st.open && !st.suspended;
+}
+function classLabelText(cls) {
+  const m = ASSET_CLASSES[cls];
+  return m ? "a " + m.noun : "an unconfirmed real-market instrument";
+}
+
+const CLASS_DISCLAIMER = {
+  forex: "Forex trading involves leverage; spreads and execution can change around sessions and fast markets.",
+  metals: "Spot metals are leveraged and can gap across the daily break and data releases; spreads widen when liquidity thins.",
+  crypto: "Crypto trades 24/7 with thinner weekend liquidity; slippage and spreads can widen without warning.",
+  indices: "Cash indices follow set sessions and can gap between them; spreads widen at the open and the close.",
+  unknown: "Confirm this instrument is tradable on your account before using the analysis."
+};
+
 const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's real-market scalping setup reviewer for {symbol} — {classLabel} — as of {asOf}.
 Your only job is to judge whether this setup is viable and return an entry-direction signal. The trader handles execution and all risk management.
 
@@ -421,6 +453,28 @@ function buildMarketSelect() {
   const pick = listed.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
   if (pick) { sel.value = pick; subscribeInstrument(pick); }
 }
+/* The open/closed flag lives on active_symbols, not on the tick stream, so it
+   is re-read periodically. Cheap, and it means the block lifts on its own the
+   moment the market reopens — nothing to press. */
+function refreshMarketStatus() {
+  if (derivMode === "relay") {
+    relayFetch({ active_symbols: "brief", product_type: "basic" }).then(m => {
+      if (m && m.active_symbols) applySymbols(m.active_symbols);
+    }).catch(() => {});
+    return;
+  }
+  if (ws && ws.readyState === 1) derivSend({ active_symbols: "brief" });
+}
+function applySymbols(list) {
+  activeSymbols = normalizeActiveSymbols(list);
+  if (currentSym) {
+    const fresh = activeSymbols.find(x => x.symbol === currentSym);
+    if (fresh) currentProps = fresh;
+  }
+  buildMarketSelect();
+  renderAccessBlock();
+  renderGatePanel();
+}
 function subscribeInstrument(sym) {
   if (!sym) return;
   const selected = activeSymbols.find(s => s.symbol === sym) || sym;
@@ -434,7 +488,7 @@ function subscribeInstrument(sym) {
   queuedAutoCheck = false;
   updateSignalPreview("WAITING", "Press Check now to have the model assess this chart.");
   setAutoStatus("Manual checks only — press Check now when you want a signal.");
-  updateProps(); drawChart(); renderGatePanel();
+  updateProps(); drawChart(); renderGatePanel(); renderAccessBlock();
   if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
   if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
   if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
@@ -497,51 +551,3 @@ function onTick(tick, subscription) {
   // no auto-check on a new M1 candle — the readiness panel is refreshed instead
   if (newM1Candle || !lastGatePaint || Date.now() - lastGatePaint > 2000) renderGatePanel();
 }
-function updateHero() {
-  if (!lastTick) return;
-  const el = $("lastPrice");
-  el.textContent = fmtPrice(lastTick.quote);
-  const up = prevQuote === null || lastTick.quote >= prevQuote;
-  el.className = "ph-price " + (up ? "up" : "down");
-  $("tickTime").textContent = new Date(lastTick.epoch * 1000).toISOString().slice(11, 19) + " UTC";
-  const d = $("tickDir");
-  d.textContent = prevQuote === null ? "—" : (up ? "▲ Up" : "▼ Down");
-  d.className = "ph-dir " + (up ? "up" : "down");
-  const chg = openPrice ? (lastTick.quote - openPrice) / openPrice * 100 : 0;
-  $("tickChange").textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
-}
-/* ================= live readiness panel =================
-   Everything a check would test, computed continuously with NO model call, so
-   the trader can see a genuine alignment the moment it happens and then spend
-   one manual check on it.                                     */
-function gateToneOf(verdict) {
-  return verdict === "LONG" ? "up" : verdict === "SHORT" ? "down" : "flat";
-}
-function renderGatePanel() {
-  const box = $("gateRows");
-  if (!box) return;
-  lastGatePaint = Date.now();
-  if (mode !== "scalping") {
-    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
-    return;
-  }
-  const slope = htfSlope();
-  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
-  const row = (k, v, tone, sub) =>
-    `<div class="gate-row"><span class="gate-k">${esc(k)}</span><span class="gate-v ${tone || ""}">${esc(v)}</span>`
-    + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
-  const slopeTone = slope.D === "up" ? "up" : slope.D === "down" ? "down" : "flat";
-  const toneOf = al => al === "aligned" ? (slope.D === "up" ? "up" : "down") : al === "against" ? (slope.D === "up" ? "down" : "up") : "flat";
-  const toneTxt = al => al === "aligned" ? "with the slope" : al === "against" ? "AGAINST the slope" : "noise band";
-  const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
-  const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
-  box.innerHTML = [
-    row("HTF slope · " + TF_LABEL[slope.tf], slope.label + "  (" + fmtSigned(slope.netAtr) + " ATR over 20 bars)", slopeTone),
-    row("HTF displacement · " + TF_LABEL[300], gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
-    row("LTF displacement · " + TF_LABEL[60], gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
-    row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
-  ].join("");
-  const preview = $("signalPreviewCall");
-  if (preview) preview.textContent = gate.verdict === "NO TRADE" ? "WAITING" : gate.verdict + " SETUP READY";
-}
-

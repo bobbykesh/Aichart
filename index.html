@@ -138,6 +138,13 @@
               <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
               <textarea id="notes" placeholder="Optional context for this setup…"></textarea>
             </div>
+            <div class="access-block" id="accessBlock" role="alert" hidden>
+              <span class="access-ico" aria-hidden="true">🔒</span>
+              <div class="access-body">
+                <div class="access-title" id="accessTitle">Market closed</div>
+                <div class="access-msg" id="accessMsg">Analysis is only available while the market is open.</div>
+              </div>
+            </div>
             <button class="btn btn-primary btn-analyze" id="go">Check now</button>
             <div class="auto-status" id="autoStatus" role="status">Manual checks only — press Check now when you want a signal.</div>
             <div class="signal-preview" id="signalPreview"><div class="signal-preview-label">LATEST SIGNAL</div><div class="signal-preview-call" id="signalPreviewCall">WAITING</div><div class="signal-preview-reason" id="signalPreviewReason">The model will assess each new M1 candle.</div><div class="signal-preview-bracket" id="signalPreviewBracket" aria-live="polite"></div></div>

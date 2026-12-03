@@ -436,16 +436,8 @@ function classifyInstrument(sym, props) {
   return ASSET_CLASSES[cls] ? cls : "unknown";
 }
 function classMeta(cls) { return ASSET_CLASSES[cls] || null; }
-function classLabelText(cls) {
-  const m = ASSET_CLASSES[cls];
-  return m ? "a " + m.noun : "an unconfirmed real-market instrument";
-}
-
-const CLASS_DISCLAIMER = {
-  forex: "Forex trading involves leverage; spreads and execution can change around sessions and fast markets.",
-  metals: "Spot metals are leveraged and can gap across the daily break and data releases; spreads widen when liquidity thins.",
-  crypto: "Crypto trades 24/7 with thinner weekend liquidity; slippage and spreads can widen without warning.",
-  indices: "Cash indices follow set sessions and can gap between them; spreads widen at the open and the close.",
-  unknown: "Confirm this instrument is tradable on your account before using the analysis."
-};
-
+/* ================= market-open gate =================
+   The single source of truth is the broker feed's own flag. Deriv reports
+   exchange_is_open per symbol and refreshes it live, so a 24/7 market (crypto)
+   keeps reporting open while a cash index or spot pair flips to closed at its
+   session break. No hardcoded schedules: those drift with DST and holidays. */

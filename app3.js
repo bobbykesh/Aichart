@@ -1,3 +1,82 @@
+function updateHero() {
+  if (!lastTick) return;
+  const el = $("lastPrice");
+  el.textContent = fmtPrice(lastTick.quote);
+  const up = prevQuote === null || lastTick.quote >= prevQuote;
+  el.className = "ph-price " + (up ? "up" : "down");
+  $("tickTime").textContent = new Date(lastTick.epoch * 1000).toISOString().slice(11, 19) + " UTC";
+  const d = $("tickDir");
+  d.textContent = prevQuote === null ? "—" : (up ? "▲ Up" : "▼ Down");
+  d.className = "ph-dir " + (up ? "up" : "down");
+  const chg = openPrice ? (lastTick.quote - openPrice) / openPrice * 100 : 0;
+  $("tickChange").textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
+}
+/* ================= live readiness panel =================
+   Everything a check would test, computed continuously with NO model call, so
+   the trader can see a genuine alignment the moment it happens and then spend
+   one manual check on it.                                     */
+function gateToneOf(verdict) {
+  return verdict === "LONG" ? "up" : verdict === "SHORT" ? "down" : "flat";
+}
+/* ================= access block =================
+   Blocks analysis only. The market can always be selected and its chart always
+   watched — only the model call is withheld while the broker says it is shut. */
+function renderAccessBlock() {
+  const box = $("accessBlock");
+  const btn = $("go");
+  const hint = $("analyzeHint");
+  if (!box) return;
+  const st = marketOpenState(currentProps);
+  const blocked = !st.known || !st.open || st.suspended;
+  box.hidden = !blocked;
+  if (blocked) {
+    $("accessTitle").textContent = st.suspended ? "Market suspended" : (st.known ? "Market closed" : "Market status unknown");
+    $("accessMsg").textContent = blocked && st.known && !st.open && !st.suspended
+      ? st.reason + " The chart and live prices stay available; analysis unlocks by itself when the market reopens."
+      : st.reason;
+  }
+  if (btn) {
+    btn.disabled = blocked;
+    btn.title = blocked ? "Analysis is unavailable while this market is closed." : "";
+  }
+  if (hint) hint.hidden = blocked;
+  // the readiness panel must not advertise GO on a market that cannot be traded
+  if (blocked) {
+    const call = $("signalPreviewCall");
+    if (call) call.textContent = "BLOCKED";
+    const rows = $("gateRows");
+    if (rows) rows.innerHTML = `<div class="gate-row"><span class="gate-k">Access</span><span class="gate-v flat">BLOCKED</span><span class="gate-sub">${esc(st.reason)}</span></div>`;
+  }
+}
+function renderGatePanel() {
+  const box = $("gateRows");
+  if (!box) return;
+  lastGatePaint = Date.now();
+  if (mode !== "scalping") {
+    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
+    return;
+  }
+  if (!marketIsOpen(currentProps)) { renderAccessBlock(); return; }
+  const slope = htfSlope();
+  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
+  const row = (k, v, tone, sub) =>
+    `<div class="gate-row"><span class="gate-k">${esc(k)}</span><span class="gate-v ${tone || ""}">${esc(v)}</span>`
+    + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
+  const slopeTone = slope.D === "up" ? "up" : slope.D === "down" ? "down" : "flat";
+  const toneOf = al => al === "aligned" ? (slope.D === "up" ? "up" : "down") : al === "against" ? (slope.D === "up" ? "down" : "up") : "flat";
+  const toneTxt = al => al === "aligned" ? "with the slope" : al === "against" ? "AGAINST the slope" : "noise band";
+  const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
+  const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
+  box.innerHTML = [
+    row("HTF slope · " + TF_LABEL[slope.tf], slope.label + "  (" + fmtSigned(slope.netAtr) + " ATR over 20 bars)", slopeTone),
+    row("HTF displacement · " + TF_LABEL[300], gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
+    row("LTF displacement · " + TF_LABEL[60], gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
+    row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
+  ].join("");
+  const preview = $("signalPreviewCall");
+  if (preview) preview.textContent = gate.verdict === "NO TRADE" ? "WAITING" : gate.verdict + " SETUP READY";
+}
+
 function updateProps() {
   const p = currentProps;
   const cls = classifyInstrument(p ? p.display_name : currentSym, p);
@@ -11,6 +90,9 @@ function updateProps() {
   ];
   $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
   $("phSym").textContent = currentSym || "—";
+  const openState = marketOpenState(p);
+  const tickTimeEl = $("tickTime");
+  if (tickTimeEl) tickTimeEl.title = openState.known && !openState.open ? "Market closed — quote is the last traded price." : "";
   $("phName").textContent = (p && p.display_name) || "—";
   const meta = classMeta(cls);
   $("classChip").textContent = meta ? meta.chip : "Unknown";
@@ -42,7 +124,7 @@ function connectDeriv() {
   ws.onmessage = ev => {
     if (ev.data === "ping") { try { ws.send("pong"); } catch (_) {} return; }
     let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
-    if (m.active_symbols) { activeSymbols = normalizeActiveSymbols(m.active_symbols); buildMarketSelect(); return; }
+    if (m.active_symbols) { applySymbols(m.active_symbols); return; }
     if (m.candles) { onCandles(m); return; }
     if (m.tick) { onTick(m.tick, m.subscription); return; }
     if (m.error) { derivStatus("Couldn't load that market", "Deriv: " + (m.error.message || "")); }
@@ -76,7 +158,7 @@ function startRelay() {
   (async () => {
     try {
       const m = await relayFetch({ active_symbols: "brief", product_type: "basic" });
-      activeSymbols = normalizeActiveSymbols(m.active_symbols || []);
+      applySymbols(m.active_symbols || []);
       buildMarketSelect();
     } catch (e) { derivStatus("Live prices unavailable", "relay: " + e.message); }
   })();
@@ -344,190 +426,3 @@ function setAutoStatus(message) {
    presses "Check now". Slope, five-bar displacement and the knife-guard are
    still recomputed on every tick for the readiness panel, which calls no model
    and costs no quota. */
-async function analyze(fresh, options = {}) {
-  const automatic = !!options.automatic;
-  if (analysisInFlight) {
-    if (automatic) queuedAutoCheck = true;
-    else toast("A check is already running");
-    return;
-  }
-  const requestMode = mode;
-  const requestSymbol = currentSym;
-  const p = $("provider").value;
-  const isCustom = p === "custom";
-  const panels = panelsOf(requestMode);
-  if (panels.some(pp => !(barsByTf[pp.tf] || []).length)) {
-    if (automatic) setAutoStatus("Waiting for live M5 and M1 candles to load.");
-    else toast("Still loading candles…");
-    return;
-  }
-  const localKey = $("apiKey").value.trim();
-  const model = isCustom ? ($("customModel").value.trim() || "default")
-    : ($("model").value.trim() || DEFAULT_MODEL[p]);
-  const hasKey = isCustom ? !!$("customUrl").value.trim()
-    : p === "openrouter" ? !!(serverKeys.openrouter || localKey) : !!(serverKeys.gemini || localKey);
-  if (!hasKey) {
-    if (automatic) setAutoStatus("Add an AI key in Settings to enable automatic checks.");
-    else toast("Analysis isn't set up yet — add your key in Settings");
-    return;
-  }
-
-  analysisInFlight = true;
-  if (automatic) {
-    setAutoStatus("Checking the new M1 candle with the AI… the response may arrive after its open.");
-  } else {
-    showTab("report");
-    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} ${esc((classMeta(classifyInstrument(currentProps ? currentProps.display_name : requestSymbol, currentProps)) || {}).label || "market")} setup…</div>`;
-  }
-  if ($("go")) $("go").disabled = true;
-  const shot = buildComposite();
-  const referencePrice = lastTick && Number.isFinite(Number(lastTick.quote)) ? Number(lastTick.quote) : null;
-  const cache = loadCache();
-  const fp = fingerprint(shot.b64);
-  if (requestMode !== "scalping" && !automatic && !fresh && cache[fp] && Date.now() - cache[fp].ts < 30 * 60 * 1000) {
-    renderReport(cache[fp].obj, { reused: true, ts: cache[fp].ts });
-    toast("Reused the read from a few minutes ago");
-    analysisInFlight = false;
-    if ($("go")) $("go").disabled = false;
-    return;
-  }
-  const asOf = lastTick && lastTick.epoch
-    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
-    : "unknown time";
-  const sys = buildSystemPrompt(requestMode, requestSymbol, asOf);
-  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic);
-  const full = sys + "\n\n" + usr;
-
-  const once = async () => {
-    if (isCustom) return callCustom(sys, usr);
-    if (serverKeys[p]) {
-      const r = await fetch("/api/analyze", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: full, image: { b64: shot.b64, mime: shot.mime }, model, provider: p, symbolCode: requestSymbol || "", mode: requestMode })
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
-      return d.text;
-    }
-    return p === "gemini" ? callGemini(localKey, model, full, shot) : callOpenRouter(localKey, model, sys, usr, shot);
-  };
-  const ask = async () => {
-    try { return await once(); }
-    catch (e) {
-      const msg = String(e.message || e);
-      const busy = /overloaded|429|503|502|500|exhausted|quota|rate|busy|unavailable|try again later/i.test(msg);
-      const permanent = /API key|401|402|403|404|400|not found|not valid|credits|spend/i.test(msg);
-      if (busy && !permanent) { await new Promise(r => setTimeout(r, 3000)); return once(); }
-      throw e;
-    }
-  };
-  try {
-    let text = await ask();
-    let obj = extractJson(text);
-    if (!obj) {
-      text = await ask();
-      obj = extractJson(text);
-    }
-    if (currentSym !== requestSymbol || mode !== requestMode) {
-      if (automatic) setAutoStatus("Discarded a late response for the previous pair.");
-      return;
-    }
-    if (obj) {
-      if (requestMode !== "scalping") pushHistory(obj, lastTick ? lastTick.quote : null);
-      renderReport(obj, { automatic, referencePrice });
-      if (requestMode !== "scalping") {
-        cache[fp] = { ts: Date.now(), obj };
-        saveCache(cache);
-      }
-      $("navBadgeReport").classList.add("show");
-    } else {
-      console.warn("unparsed model output:", text);
-      if (automatic) setAutoStatus("The AI reply could not be read; the next M1 check will retry.");
-      else $("result").innerHTML = `<div class="err">The AI's reply couldn't be read — please try again.</div>`;
-    }
-  } catch (e) {
-    console.error(e);
-    const msg = String(e.message || e);
-    let help = "Something went wrong while analyzing. Please try again.";
-    if (/402|credit/i.test(msg)) help = "This model is out of credit — switch to another model in Settings.";
-    else if (/403|spend limit/i.test(msg)) help = "This model is blocked by a spend limit — switch models in Settings.";
-    else if (/API key|401/i.test(msg)) help = "The AI key isn't working. Check it in Settings → Advanced.";
-    else if (/429|quota|rate/i.test(msg)) help = "It's busy right now — wait a minute and try again.";
-    else if (/503|502|500|overloaded/i.test(msg)) help = "The AI is overloaded right now — wait a minute and try again.";
-    else if (/fetch/i.test(msg)) help = "Couldn't reach the AI service. Check your connection and try again.";
-    if (automatic) setAutoStatus("Automatic check failed: " + help);
-    else $("result").innerHTML = `<div class="err">❌ ${esc(help)}</div>`;
-  } finally {
-    analysisInFlight = false;
-    if ($("go")) $("go").disabled = false;
-    // no auto-queue to drain: manual checks run one at a time by design
-  }
-}
-async function callGemini(key, model, prompt, shot) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-  const mk = cfg => ({
-    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: shot.mime, data: shot.b64 } }] }],
-    ...(cfg ? { generationConfig: cfg } : {})
-  });
-  const post = cfg => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mk(cfg)) });
-  let res = await post({ temperature: 0.1, maxOutputTokens: 4096, responseMimeType: "application/json" });
-  if (res.status === 400) res = await post({ temperature: 0.1, maxOutputTokens: 4096 });
-  if (res.status === 400) res = await post(null);
-  const data = await res.json();
-  if (!res.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
-  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-  const text = parts.map(x => x.text || "").join("");
-  if (!text) throw new Error("Empty response");
-  return text;
-}
-async function callOpenRouter(key, model, system, userText, shot) {
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-    body: JSON.stringify({
-      model, temperature: 0.1,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
-      ]
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
-  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!text) throw new Error("Empty response");
-  return text;
-}
-async function callCustom(system, userText) {
-  let base = $("customUrl").value.trim().replace(/\/+$/, "");
-  if (!base) throw new Error("Model address missing");
-  const url = /\/chat\/completions$/.test(base) ? base : /\/v1$/.test(base) ? base + "/chat/completions" : base + "/v1/chat/completions";
-  const key = $("customKey").value.trim();
-  const shot = buildComposite();
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(key ? { "Authorization": "Bearer " + key } : {}) },
-    body: JSON.stringify({
-      model: $("customModel").value.trim() || "default", temperature: 0.1,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
-      ]
-    })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
-  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!text) throw new Error("The model returned nothing");
-  return text;
-}
-function extractJson(text) {
-  let t = String(text || "").trim();
-  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fence) t = fence[1].trim();
-  const a = t.indexOf("{"), b = t.lastIndexOf("}");
-  if (a === -1 || b === -1) return null;
-  try { return JSON.parse(t.slice(a, b + 1).replace(/,\s*([}\]])/g, "$1")); } catch (_) { return null; }
-}
-
-/* ================= report ================= */

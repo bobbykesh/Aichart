@@ -20,6 +20,10 @@ window.addEventListener("resize", drawChart);
   probeServer();
   connectDeriv();
   drawChart();
+  renderAccessBlock();
   renderGatePanel();
+  // market status is not on the tick stream; re-read it so the block lifts by itself
+  setInterval(refreshMarketStatus, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMarketStatus(); });
 })();
 
