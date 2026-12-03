@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chart Agent — Forex Scalping Signals</title>
+<title>Chart Agent — Real-Market Signals</title>
 <style>
   :root{
     --bg:#0b0e14; --panel:#12161f; --panel2:#171c28; --panel3:#0e1219;
@@ -105,6 +105,16 @@
   .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
 
   /* props */
+  /* live readiness panel (no AI call) */
+  .gate-panel{margin-top:14px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .gate-head{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;margin-bottom:8px}
+  .gate-rows{display:flex;flex-direction:column;gap:6px}
+  .gate-row{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:baseline;font-size:12px}
+  .gate-k{color:var(--muted);font-weight:650}
+  .gate-v{font-weight:700}
+  .gate-v.up{color:var(--green2)} .gate-v.down{color:var(--red2)} .gate-v.flat{color:var(--amber2)}
+  .gate-sub{grid-column:2;font-size:11px;color:var(--muted2);font-weight:500;line-height:1.45}
+  @media (max-width:700px){ .gate-row{grid-template-columns:1fr} .gate-sub{grid-column:1} }
   .props{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
   .props div{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:8px 10px;overflow:hidden}
   .props .l{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;font-weight:700}
@@ -281,7 +291,7 @@
     <div class="brand-mark">📈</div>
     <div>
       <div class="brand-name">Chart Agent</div>
-      <div class="brand-sub">Forex scalping signals</div>
+      <div class="brand-sub">Real-market signals</div>
     </div>
   </div>
 
@@ -294,19 +304,19 @@
     <h4>System status</h4>
     <div class="status-row"><span class="dot on" id="dotServer"></span> AI engine <span class="st-sub" id="stServer">Ready</span></div>
     <div class="status-row"><span class="dot on" id="dotDeriv"></span> Live prices <span class="st-sub" id="stDeriv">Connected</span></div>
-    <div class="status-row"><span class="dot on"></span> Market focus <span class="st-sub" id="stClass">Forex only</span></div>
+    <div class="status-row"><span class="dot on"></span> Market focus <span class="st-sub" id="stClass">Real markets</span></div>
   </div>
-  <div class="side-foot">Live forex feed · M5 slope · M1 signal</div>
+  <div class="side-foot">Live markets feed · M5 slope · M1 signal</div>
 </aside>
 
 <!-- ================= MAIN ================= -->
 <div class="main">
   <header class="topbar">
-    <div class="tb-title">Chart Agent <span>— forex scalping signals</span></div>
+    <div class="tb-title">Chart Agent <span>— real-market signals</span></div>
     <div class="tb-spacer"></div>
     <span class="chip"><span class="dot on"></span> AI <b>Ready</b></span>
     <span class="chip"><span class="dot on"></span> Prices <b>Live</b></span>
-    <span class="chip" id="classChip">Forex only</span>
+    <span class="chip" id="classChip">Real markets</span>
     <button class="btn btn-sm" id="topSettingsBtn">⚙️ Settings</button>
   </header>
 
@@ -329,12 +339,12 @@
               <h2>📈 Live market</h2>
               <span class="live-pill"><span class="dot on"></span> Live</span>
               <span class="sp"></span>
-              <span class="hint" style="margin:0" id="derivStatus">Waiting for forex feed</span>
+              <span class="hint" style="margin:0" id="derivStatus">Waiting for live feed</span>
             </div>
 
             <div class="picker-row">
               <div>
-                <label for="inst">Forex pair</label>
+                <label for="inst">Market</label>
                 <select id="inst"></select>
               </div>
               <div>
@@ -346,7 +356,7 @@
             <div class="price-hero">
               <div>
                 <div class="ph-sym" id="phSym">EURUSD</div>
-                <div class="ph-name" id="phName">Forex pair</div>
+                <div class="ph-name" id="phName">Live market</div>
                 <div class="ph-price up" id="lastPrice">—</div>
               </div>
               <div class="ph-meta">
@@ -368,6 +378,13 @@
             <div class="chart-actions">
               <button class="btn" id="refreshChart">↻ Refresh</button>
             </div>
+
+            <div class="gate-panel" id="gatePanel" aria-live="polite">
+              <div class="gate-head">Readiness · updated live, costs no quota</div>
+              <div class="gate-rows" id="gateRows">
+                <div class="gate-row"><span class="gate-k">Waiting</span><span class="gate-v">for live candles…</span></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -378,7 +395,7 @@
             <div class="card-head"><h2>🎯 Analysis setup</h2></div>
             <div class="picker-row">
               <div>
-                <label for="symbol">Selected pair</label>
+                <label for="symbol">Selected market</label>
                 <input type="text" id="symbol" value="—" readonly title="Follows the market you pick on the left">
               </div>
               <div>
@@ -396,12 +413,12 @@
             </div>
             <div class="field" style="margin-top:12px">
               <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
-              <textarea id="notes" placeholder="Optional context for the forex setup…"></textarea>
+              <textarea id="notes" placeholder="Optional context for this setup…"></textarea>
             </div>
             <button class="btn btn-primary btn-analyze" id="go">Check now</button>
-            <div class="auto-status" id="autoStatus" role="status">Auto-checks will start when M1 data is ready.</div>
+            <div class="auto-status" id="autoStatus" role="status">Manual checks only — press Check now when you want a signal.</div>
             <div class="signal-preview" id="signalPreview"><div class="signal-preview-label">LATEST SIGNAL</div><div class="signal-preview-call" id="signalPreviewCall">WAITING</div><div class="signal-preview-reason" id="signalPreviewReason">The model will assess each new M1 candle.</div><div class="signal-preview-bracket" id="signalPreviewBracket" aria-live="polite"></div></div>
-            <div class="hint" id="analyzeHint">Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens.</div>
+            <div class="hint" id="analyzeHint">Nothing is sent to the AI until you press Check now. The readiness panel above updates live and costs no quota.</div>
           </div>
         </div>
 
@@ -414,7 +431,7 @@
         <div class="card" id="result">
           <div class="placeholder" id="placeholder">
             <span class="ph-ico">📊</span>
-            Your latest forex signal and confluence feedback will appear here.<br>
+            Your latest signal and confluence feedback will appear here.<br>
             Automatic checks run on each new M1 candle while this page is open.
           </div>
         </div>
@@ -934,20 +951,111 @@ function computeSlopeTrend(closedBars, lookback = 20) {
   return { D: 'none', label: 'FLAT', ...extra };
 }
 
-// Net close-to-close movement across exactly the latest three CLOSED candles.
-// The oldest and newest closes are compared; no minimum-size threshold is used.
-function computeThreeBarDisplacement(closedBars) {
-  if (!Array.isArray(closedBars) || closedBars.length < 3) {
-    return { available: false, from: null, to: null, net: null, direction: 'unknown' };
-  }
-  const bars = closedBars.slice(-3);
-  const from = Number(bars[0].close);
-  const to = Number(bars[2].close);
-  if (!Number.isFinite(from) || !Number.isFinite(to)) {
-    return { available: false, from: null, to: null, net: null, direction: 'unknown' };
-  }
+// Displacement across the latest FIVE closed candles on each timeframe.
+//
+// WHY NOT THREE: a three-bar window compares two closes, so one pullback candle
+// was enough to flip the label. On a pair that had plainly resumed its trend
+// (USDJPY was the reported case) the app then printed "M5 displacement against
+// the slope" and the model dutifully returned NO TRADE, contradicting the
+// 20-bar slope it had just been told to trust.
+//
+// What changed:
+//   - five closed bars on BOTH the HTF (M5) and LTF (M1), same window both sides
+//   - the net move is divided by ATR(14) of the same timeframe, so a 0.1-pip
+//     drift no longer counts as full displacement; only |net| >= 0.25 ATR is a
+//     real directional reading, anything smaller is 'flat' and cannot veto
+//   - the count of closes that actually progressed is reported (4/5 up) so the
+//     evidence is visible instead of a black-box label
+const DISPLACEMENT_BARS = 5;
+const DISPLACEMENT_ATR_MIN = 0.25;
+
+function atrOf(bars, period = 14) {
+  if (!Array.isArray(bars) || bars.length < 2) return 0;
+  const slice = bars.slice(-Math.max(2, period));
+  const tr = computeTR(slice);
+  const sum = tr.reduce((a, b) => a + b, 0);
+  return tr.length ? sum / tr.length : 0;
+}
+function computeFiveBarDisplacement(closedBars, atrRef) {
+  const empty = {
+    available: false, bars: [], from: null, to: null, net: null, netAtr: null,
+    direction: 'unknown', countUp: 0, countDown: 0, of: 0, closes: []
+  };
+  if (!Array.isArray(closedBars) || closedBars.length < DISPLACEMENT_BARS) return empty;
+  const bars = closedBars.slice(-DISPLACEMENT_BARS);
+  const closes = bars.map(b => Number(b.close));
+  if (!closes.every(Number.isFinite)) return empty;
+  const from = closes[0];
+  const to = closes[closes.length - 1];
   const net = to - from;
-  return { available: true, from, to, net, direction: net > 0 ? 'up' : net < 0 ? 'down' : 'flat' };
+  const atr = Number(atrRef) > 0 ? Number(atrRef) : atrOf(closedBars);
+  const netAtr = atr > 0 ? net / atr : null;
+  let direction = 'flat';
+  if (netAtr !== null && netAtr >= DISPLACEMENT_ATR_MIN) direction = 'up';
+  else if (netAtr !== null && netAtr <= -DISPLACEMENT_ATR_MIN) direction = 'down';
+  let countUp = 0, countDown = 0;
+  for (let i = 1; i < closes.length; i++) {
+    if (closes[i] > closes[i - 1]) countUp++;
+    else if (closes[i] < closes[i - 1]) countDown++;
+  }
+  return {
+    available: true, bars, from, to, net, netAtr, direction,
+    countUp, countDown, of: closes.length - 1, closes
+  };
+}
+// Kept so older call sites and the exported debug surface keep working.
+function computeThreeBarDisplacement(closedBars) {
+  return computeFiveBarDisplacement(closedBars);
+}
+// aligned / against / flat, judged against the slope direction
+function displacementAlignment(data, slopeDir) {
+  if (!data || !data.available) return 'unavailable';
+  if (slopeDir !== 'up' && slopeDir !== 'down') return 'no directional slope';
+  if (data.direction === slopeDir) return 'aligned';
+  if (data.direction === 'flat') return 'flat';
+  return 'against';
+}
+function displacementDirectionLabel(data) {
+  if (!data || !data.available) return 'unavailable';
+  if (data.direction === 'up') return 'up';
+  if (data.direction === 'down') return 'down';
+  return 'flat (inside the noise band)';
+}
+// The scalping gate, in one place so the prompt, the pre-check panel and the
+// report can never describe it differently.
+function scalpingGate(closedM5, closedM1, slope) {
+  const atr5 = atrOf(closedM5);
+  const atr1 = atrOf(closedM1);
+  const htf = computeFiveBarDisplacement(closedM5, atr5);
+  const ltf = computeFiveBarDisplacement(closedM1, atr1);
+  const htfAl = displacementAlignment(htf, slope.D);
+  const ltfAl = displacementAlignment(ltf, slope.D);
+  let verdict = 'NO TRADE';
+  let reason = '';
+  if (slope.D !== 'up' && slope.D !== 'down') {
+    reason = 'M5 slope is FLAT, so there is no direction to trade.';
+  } else if (!htf.available || !ltf.available) {
+    reason = 'Not enough closed candles yet to read displacement.';
+  } else if (htfAl === 'against') {
+    reason = 'M5 5-bar displacement is against the slope (' + fmtSigned(htf.netAtr) + ' ATR).';
+  } else if (htfAl === 'flat') {
+    reason = 'M5 5-bar displacement is inside the noise band (' + fmtSigned(htf.netAtr) + ' ATR) — no HTF momentum to trade yet.';
+  } else if (ltfAl === 'against') {
+    reason = 'M1 5-bar displacement is against the slope (' + fmtSigned(ltf.netAtr) + ' ATR).';
+  } else {
+    verdict = slope.D === 'up' ? 'LONG' : 'SHORT';
+    const bits = [];
+    bits.push('M5 ' + (htfAl === 'aligned' ? 'aligned' : 'flat') + ' (' + fmtSigned(htf.netAtr) + ' ATR, ' + htf.countUp + '/' + htf.of + ' up)');
+    bits.push('M1 ' + (ltfAl === 'aligned' ? 'aligned' : 'flat') + ' (' + fmtSigned(ltf.netAtr) + ' ATR, ' + ltf.countUp + '/' + ltf.of + ' up)');
+    if (ltfAl === 'flat') bits.push('M1 timing neutral');
+    reason = 'All gates clear — ' + bits.join(', ') + '.';
+  }
+  return { verdict, reason, htf, ltf, htfAl, ltfAl, atr5, atr1 };
+}
+function fmtSigned(n) {
+  if (n === null || n === undefined || !isFinite(Number(n))) return 'n/a';
+  const v = Number(n);
+  return (v > 0 ? '+' : '') + v.toFixed(2);
 }
 
 // The panel plan must be derived from MODE_PLAN so it can never drift from the
@@ -1163,6 +1271,7 @@ function formatFiveBarBlock(tf, candles, guard, D, trigger, buf) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     CONST, median, computeTR, avgRangeAt, bodyMedAt, bufAt, computeThreeBarDisplacement,
+    computeFiveBarDisplacement, atrOf, scalpingGate, displacementAlignment, DISPLACEMENT_BARS, DISPLACEMENT_ATR_MIN,
     candleStats, bodyLed, obviousCandle, rawPivots, buildSwings, classifySwings,
     levelStatus, analyzePanel, knifeGuardAt, analyzeStructure,
     formatStructureBlock, formatFiveBarBlock,
@@ -1205,11 +1314,11 @@ const MODE_ROLE_TEXT = {
   intraday: `- HTF panel (H1): the app has already computed the H1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major session levels.
 - LTF panel (M15): marks the level where price must be reacting.
 - TIMING panel (M5): trigger only — closed M5 candle break/reclaim in the H1 direction.
-- Minimum R:R to TP1: 1:2.0. Real-market typical stop: 10-25 pips.`,
+- Minimum R:R to TP1: 1:2.0. Typical stop: 10-25 pips on forex, wider in points or dollars on metals, indices and crypto.`,
   position: `- HTF panel (D1): the app has already computed the D1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major levels.
 - LTF panel (H1): marks the level being tested.
 - TIMING panel (M15): trigger only — closed M15 candle break/reclaim.
-- Minimum R:R to TP1: 1:3.0. Real-market typical stop: 30-100 pips.`
+- Minimum R:R to TP1: 1:3.0. Typical stop: 30-100 pips on forex, wider in points or dollars on metals, indices and crypto.`
 };
 let mode = "scalping";
 
@@ -1309,27 +1418,127 @@ Field rules: levels are always required, even on NO TRADE. context.structure mus
 ## 12. TONE
 Terse, specific, decisive. A three-line answer that is right beats a page that hedges. If the honest answer is to wait, say "NO TRADE" and name the price that would change it.`;
 
-const PROFILE_REAL = `- Spot forex trades in sessions; liquidity and spreads can change around rollovers and session transitions.
+/* ================= instrument asset classes ================= */
+/* Deriv tags every instrument with market / submarket. This build lists REAL
+   markets only: spot forex, spot metals, crypto and cash indices. Deriv's
+   synthetic / derived indices (market "synthetic_index": Volatility, Boom/
+   Crash, Step, Jump, Range, Bull/Bear) and the basket symbols are excluded by
+   assetClassOf() -> no entry in ASSET_CLASSES -> not listed.
+   Each class carries its own prompt profile, because price precision, session
+   behaviour and stop sizing differ sharply between them. */
+const ASSET_CLASSES = {
+  forex: {
+    label: "Forex", group: "Forex pairs", chip: "Forex", noun: "spot forex pair",
+    profileTitle: "FOREX",
+    profile: `- Spot forex trades in sessions; liquidity and spreads change around rollovers and session transitions.
+- Most pairs print 5 decimals (JPY crosses 3). Every price you output must sit inside that precision; do not round to a shorter quote.
 - Visible session highs/lows, prior-day highs/lows, and nearby price reactions may support or weaken the setup.
-- Do not invent news, session levels, or market conditions that are not visible or supplied.
-- If the broker context says the pair is closed, return NO TRADE.`;
-
-const CLASS_LABEL = {
-  forex: "a spot forex pair",
-  unknown: "an unconfirmed forex pair"
+- Distance is normally spoken in pips. Typical real-market stop: 5-15 pips (Scalping), 10-25 pips (Intraday), 30-100 pips (Position).
+- If the trader context says the pair is closed, return NO TRADE.`
+  },
+  metals: {
+    label: "Metals", group: "Metals", chip: "Metals", noun: "spot metal",
+    profileTitle: "SPOT METALS (GOLD, SILVER, PLATINUM, PALLADIUM)",
+    profile: `- Spot metals are quoted in US dollars per ounce: Gold 2 decimals, Silver 4, Platinum and Palladium 2. Match that precision exactly — a 3-decimal print on Gold is a formatting error.
+- Gold and Silver trade from Sunday evening to Friday evening but thin out between the New York close and the Asian open; spreads widen sharply at that break and around US data releases.
+- Conventionally one "pip" on Gold is 0.10 and on Silver 0.01, but traders speak in dollars. State levels in dollars and decimals, not in forex pips.
+- Metals trend hard and then consolidate. Candle ranges are far larger than on forex, so a forex-sized stop is meaningless here; the stop has to clear the wick noise on the entry timeframe.
+- Prior-day high/low, visible session extremes and round dollar numbers (e.g. whole dollars on Gold) are the strongest anchors.
+- If the trader context says the market is closed, return NO TRADE.`
+  },
+  crypto: {
+    label: "Crypto", group: "Crypto", chip: "Crypto", noun: "crypto pair",
+    profileTitle: "CRYPTO (BTC/USD, ETH/USD)",
+    profile: `- Crypto trades 24/7, weekends included. There is no session open, session close or fixing time to lean on — never invent one.
+- BTC/USD prints 3 decimals and ETH/USD 5 in this feed. Match that precision.
+- Weekend and overnight liquidity is thinner: slippage is wider and ranges can expand with no scheduled catalyst. Do not call a move "news driven" unless the context says so.
+- There is no meaningful "pip". Express distance in dollars and in percent of price.
+- Stops must clear the wide wick noise of the entry timeframe; a stop inside the last candle's range will be swept.
+- Never reference halving, ETF flows, funding or macro events that are not in the supplied context.`
+  },
+  indices: {
+    label: "Indices", group: "Indices", chip: "Indices", noun: "cash index",
+    profileTitle: "CASH INDICES",
+    profile: `- These are cash index quotes (US 500, US Tech 100, Wall Street 30, UK 100, Germany 40, France 40, Euro 50, Swiss 20, Netherlands 25, Japan 225, Hong Kong 50, Australia 200), each printed to 2 decimals.
+- Every index has its own cash session and a daily maintenance break; outside those hours the quote is stale or closed. If the trader context says the market is closed, return NO TRADE.
+- The first and last minutes of a cash session behave differently from the middle — spreads widen and stops get swept. Say so if the levels you read sit on that edge.
+- Distance is in index points, not pips. Express it in points and in percent of price.
+- Prior-day high/low, the visible overnight range and round index levels are the strongest anchors. Never invent futures levels, VWAP or pre-market prints that are not on the panels.`
+  }
 };
+const ASSET_ORDER = ["forex", "metals", "crypto", "indices"];
+const FX_CURRENCIES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SGD", "HKD", "NOK", "SEK", "MXN", "ZAR", "PLN", "TRY", "CNH", "CZK", "HUF", "DKK", "ILS", "THB", "AED", "SAR"]);
+const METAL_ROOTS = ["XAU", "XAG", "XPT", "XPD"];
+
+function codeOf(value) {
+  const item = value && typeof value === "object" ? value : null;
+  const raw = item ? (item.symbol || item.underlying_symbol || item.display_name || "") : String(value || "");
+  return String(raw).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+function decimalsFromPip(pip) {
+  const n = Number(pip);
+  if (!isFinite(n) || n <= 0) return null;
+  const s = n.toFixed(8).replace(/0+$/, "");
+  const i = s.indexOf(".");
+  return i === -1 ? 0 : s.length - i - 1;
+}
+function assetClassOf(value) {
+  const item = value && typeof value === "object" ? value : null;
+  const market = item ? String(item.market || item.underlying_symbol_type || "").toLowerCase() : "";
+  const sub = item ? String(item.submarket || "").toLowerCase() : "";
+  const code = codeOf(item || value);
+  // synthetic / derived first: the feed labels baskets the same way
+  if (/synthetic|basket/.test(market) || /synthetic|basket/.test(sub)) return "synthetic";
+  if (/forex|foreign exchange/.test(market)) return "forex";
+  if (/commodit/.test(market)) {
+    const metal = /metal/.test(sub) || METAL_ROOTS.some(r => code.indexOf(r) !== -1);
+    return metal ? "metals" : "commodity";
+  }
+  if (/crypto/.test(market)) return "crypto";
+  if (/indices|index/.test(market)) return "indices";
+  if (market) return "unknown";
+  // no market tag from the feed: fall back to the code / display name itself
+  if (METAL_ROOTS.some(r => code.indexOf(r) !== -1) || /GOLD|SILVER|PLATINUM|PALLADIUM/.test(code)) return "metals";
+  if (/BTC|ETH/.test(code)) return "crypto";
+  const cur = code.replace(/^FRX/, "");
+  if (cur.length === 6 && FX_CURRENCIES.has(cur.slice(0, 3)) && FX_CURRENCIES.has(cur.slice(3, 6)) && cur.slice(0, 3) !== cur.slice(3, 6)) return "forex";
+  return "unknown";
+}
+function isListedInstrument(value) { return !!ASSET_CLASSES[assetClassOf(value)]; }
+function isForexPair(value) { return assetClassOf(value) === "forex"; }
+function classifyInstrument(sym, props) {
+  const cls = assetClassOf(props || sym);
+  return ASSET_CLASSES[cls] ? cls : "unknown";
+}
+function classMeta(cls) { return ASSET_CLASSES[cls] || null; }
+function classLabelText(cls) {
+  const m = ASSET_CLASSES[cls];
+  return m ? "a " + m.noun : "an unconfirmed real-market instrument";
+}
+
 const CLASS_DISCLAIMER = {
   forex: "Forex trading involves leverage; spreads and execution can change around sessions and fast markets.",
-  unknown: "Confirm that the selected instrument is a forex pair before using this analysis."
+  metals: "Spot metals are leveraged and can gap across the daily break and data releases; spreads widen when liquidity thins.",
+  crypto: "Crypto trades 24/7 with thinner weekend liquidity; slippage and spreads can widen without warning.",
+  indices: "Cash indices follow set sessions and can gap between them; spreads widen at the open and the close.",
+  unknown: "Confirm this instrument is tradable on your account before using the analysis."
 };
 
-const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's forex scalping setup reviewer for {symbol}, as of {asOf}.
+const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's real-market scalping setup reviewer for {symbol} — {classLabel} — as of {asOf}.
 Your only job is to judge whether this setup is viable and return an entry-direction signal. The trader handles execution and all risk management.
+
+MARKET PROFILE — {profileTitle}
+{profileBlock}
 
 REQUIRED CONDITIONS
 - Use the supplied M5 slope as the direction: UP allows LONG only; DOWN allows SHORT only; FLAT means NO TRADE. Do not use swing highs or lows to choose direction.
-- Compare the oldest and newest closes across the last three CLOSED M5 candles. Their net movement must be in the M5 slope direction. There is no minimum movement-size threshold.
-- Apply the same three-closed-candle net close-to-close check to M1. Its movement must also be in the M5 slope direction. If either displacement is missing, flat, or against the slope, return NO TRADE for now.
+- Compare the oldest and newest closes across the last FIVE CLOSED M5 candles. Divide that net movement by M5 ATR(14): UP at +0.25 ATR or more, DOWN at -0.25 ATR or less, FLAT in between. Apply the identical five-closed-candle, ATR-normalised check to M1.
+- The M5 reading is the gate. It must align with the slope; if it is against the slope, or inside the noise band, return NO TRADE.
+- The M1 reading is timing. If it aligns, the setup is clean. If it sits inside the noise band, timing is neutral and the setup may still stand. If it is against the slope by 0.25 ATR or more, return NO TRADE.
+- A FLAT reading is inside the noise band and is never treated as "against the slope".
+- The context also reports how many close-to-close steps inside the five bars went with the slope (for example 3 up of 4). Use it as strength of evidence, not as a separate gate.
+- A short pullback inside a five-candle move that still aligns with the slope is normal trend behaviour. Do not describe it as a reversal.
+- The app supplies a gate pre-check line. The slope always wins: if slope and displacement disagree, return NO TRADE and name the timeframe that disagreed.
 - Return LONG or SHORT only when the required conditions align. Treat it as an entry signal for the M1 open described in the trader context; the check may finish after that candle has opened. Use the supplied live price at check as the reference quote.
 
 ENTRY BRACKET
@@ -1386,12 +1595,25 @@ let serverKeys = { gemini: false, openrouter: false };
 let analysisInFlight = false;
 let queuedAutoCheck = false;
 let lastAutoM1Bucket = null;
+let lastGatePaint = 0;
 
 /* ================= helpers ================= */
 function fmtPrice(p) {
   const n = Number(p);
   if (!isFinite(n)) return String(p);
   return n.toFixed(decimals);
+}
+function setDecimalsFor(props) {
+  // Quote precision must follow the selected instrument: 5 for EUR/USD, 3 for
+  // USD/JPY, 2 for Gold and the cash indices, 3 for BTC/USD, 5 for ETH/USD.
+  const fromPip = props ? decimalsFromPip(props.pip_size) : null;
+  if (fromPip !== null) { decimals = Math.min(fromPip, 8); return; }
+  const last = props && (props.last_price !== undefined ? props.last_price : props.quote);
+  const fromQuote = last === undefined || last === null ? null : (function (q) {
+    const s = String(q); const i = s.indexOf(".");
+    return i === -1 ? 0 : s.length - i - 1;
+  })(last);
+  decimals = fromQuote === null ? 5 : Math.min(fromQuote, 8);
 }
 function inferDecimals(q) {
   const s = String(q);
@@ -1420,23 +1642,6 @@ function toast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2800);
 }
 
-/* ================= forex-only instrument validation ================= */
-const FX_CURRENCIES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SGD", "HKD", "NOK", "SEK", "MXN", "ZAR", "PLN", "TRY", "CNH", "CZK", "HUF", "DKK", "ILS", "THB", "AED", "SAR"]);
-function isForexPair(value) {
-  const item = value && typeof value === "object" ? value : null;
-  const marketText = item
-    ? [item.market, item.underlying_symbol_type].filter(Boolean).join(" ").toLowerCase()
-    : "";
-  if (/\bforex\b|foreign exchange/.test(marketText)) return true;
-  if (marketText) return false;
-  let code = item ? (item.symbol || item.underlying_symbol || item.display_name || "") : String(value || "");
-  code = String(code).toUpperCase().replace(/[^A-Z]/g, "").replace(/^FRX/, "");
-  if (code.length !== 6) return false;
-  return FX_CURRENCIES.has(code.slice(0, 3)) && FX_CURRENCIES.has(code.slice(3, 6)) && code.slice(0, 3) !== code.slice(3, 6);
-}
-function classifyInstrument(sym, props) {
-  return isForexPair(props || sym) ? "forex" : "unknown";
-}
 const PROMPT_TEMPLATE_V2 = `You are {brand}'s trading analyst. You are analysing {symbol} — {classLabel} — in {modeName} mode ({tfSummary}), as of {asOf}.
 
 Panels are in ONE image, labelled top-left:
@@ -1454,7 +1659,7 @@ IMPORTANT: The rightmost candle is still forming (repainting). NEVER use the for
 4. Execution: MARKET is preferred. Use BUY_LIMIT / SELL_LIMIT only if price is mid-pullback with a clear resting level.
 5. Stop & Target: Place stop just beyond the entry candle or nearest swing + spread buffer. Minimum R:R to TP1: 1.5 (Scalping), 2.0 (Intraday), 3.0 (Position). Never invent levels — every price must come from the candles provided.
 
-## 2. FOREX MARKET PROFILE
+## 2. INSTRUMENT PROFILE — {profileTitle}
 {profileBlock}
 
 ## 3. APP-COMPUTED DATA (AUTHORITATIVE)
@@ -1502,25 +1707,31 @@ function getPromptVersion() {
 function buildSystemPrompt(m, sym, asOf) {
   const name = currentProps ? (currentProps.display_name || sym) : sym;
   if (m === "scalping") {
+    const sc = classifyInstrument(name, currentProps);
+    const sm = classMeta(sc);
     return SCALPING_SIGNAL_PROMPT
-      .replace("{symbol}", name || "this forex pair")
-      .replace("{asOf}", asOf || "an unspecified time");
+      .split("{symbol}").join(name || "this instrument")
+      .split("{asOf}").join(asOf || "an unspecified time")
+      .split("{classLabel}").join(classLabelText(sc))
+      .split("{profileTitle}").join(sm ? sm.profileTitle : "INSTRUMENT")
+      .split("{profileBlock}").join(sm ? sm.profile : "Confirm the instrument type before using this analysis.");
   }
   const cls = classifyInstrument(name, currentProps);
+  const meta = classMeta(cls);
   const brand = brandFor(name || sym);
   const panels = panelsOf(m);
   const tmpl = getPromptVersion() === "v1" ? PROMPT_TEMPLATE : PROMPT_TEMPLATE_V2;
   return tmpl
     .replace("{brand}", brand)
-    .replace("{symbol}", name || "this forex pair")
-    .replace("{classLabel}", CLASS_LABEL[cls] || CLASS_LABEL.unknown)
+    .replace("{symbol}", name || "this instrument")
+    .replace("{classLabel}", classLabelText(cls))
     .replace("{modeName}", (MODE_PLAN[m] || MODE_PLAN.intraday).name)
     .replace("{tfSummary}", tfSummary(m))
     .replace("{asOf}", asOf || "an unspecified time")
     .replace("{panelCount}", String(panels.length))
     .replace("{roleLines}", MODE_ROLE_TEXT[m] || MODE_ROLE_TEXT.intraday)
-    .replace("{profileTitle}", "FOREX")
-    .replace("{profileBlock}", PROFILE_REAL)
+    .replace("{profileTitle}", meta ? meta.profileTitle : "INSTRUMENT")
+    .replace("{profileBlock}", meta ? meta.profile : "Confirm the instrument type before using this analysis.")
     .replace(/{class}/g, cls);
 }
 
@@ -1693,52 +1904,63 @@ function normalizeActiveSymbols(list) {
     if (s.is_tradable === undefined && s.exchange_is_open !== undefined)
       s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
   });
-  return list.filter(isForexPair);
+  return list.filter(isListedInstrument);
 }
-function groupOf(s) { return isForexPair(s) ? "Forex" : ""; }
+function groupOf(s) {
+  const m = classMeta(assetClassOf(s));
+  return m ? m.group : "";
+}
 function buildMarketSelect() {
   const sel = $("inst");
   if (!sel) return;
-  const pairs = activeSymbols.filter(isForexPair).sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
+  const listed = activeSymbols.filter(isListedInstrument);
   sel.innerHTML = "";
-  if (!pairs.length) {
+  if (!listed.length) {
     const empty = document.createElement("option");
     empty.value = "";
-    empty.textContent = "No forex pairs available";
+    empty.textContent = "No markets available";
     empty.disabled = true;
     empty.selected = true;
     sel.appendChild(empty);
-    derivStatus("No forex pairs returned by the feed");
+    derivStatus("No real markets returned by the feed");
     return;
   }
-  const og = document.createElement("optgroup");
-  og.label = `Forex pairs (${pairs.length})`;
-  pairs.slice(0, 120).forEach(s => {
-    const o = document.createElement("option");
-    o.value = s.symbol;
-    o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
-    og.appendChild(o);
+  // one optgroup per asset class, in a fixed order, sorted by display name
+  ASSET_ORDER.forEach(key => {
+    const meta = ASSET_CLASSES[key];
+    const rows = listed
+      .filter(s => assetClassOf(s) === key)
+      .sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
+    if (!rows.length) return;
+    const og = document.createElement("optgroup");
+    og.label = `${meta.group} (${rows.length})`;
+    rows.forEach(s => {
+      const o = document.createElement("option");
+      o.value = s.symbol;
+      o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
   });
-  sel.appendChild(og);
   const prev = currentSym;
-  const defaultPair = pairs.find(s => /frxEURUSD/i.test(s.symbol || "") || /EUR\s*\/\s*USD/i.test(s.display_name || "")) || pairs[0];
-  const pick = pairs.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
+  const defaultPair = listed.find(s => /frxEURUSD/i.test(s.symbol || "") || /EUR\s*\/\s*USD/i.test(s.display_name || "")) || listed[0];
+  const pick = listed.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
   if (pick) { sel.value = pick; subscribeInstrument(pick); }
 }
 function subscribeInstrument(sym) {
   if (!sym) return;
   const selected = activeSymbols.find(s => s.symbol === sym) || sym;
-  if (!isForexPair(selected)) { toast("Only forex pairs are available in this version."); return; }
+  if (!isListedInstrument(selected)) { toast("That market isn't available in this build."); return; }
   currentSym = sym;
   currentProps = activeSymbols.find(s => s.symbol === sym) || null;
-  if (currentProps) inferDecimals(currentProps.last_price || 0);
+  setDecimalsFor(currentProps);
   lastTick = null; prevQuote = null; openPrice = null;
   barsByTf = {}; pendingTf = {};
   lastAutoM1Bucket = null;
   queuedAutoCheck = false;
-  updateSignalPreview("WAITING", "The model will assess each new M1 candle.");
-  setAutoStatus("Waiting for the next closed M1 candle.");
-  updateProps(); drawChart();
+  updateSignalPreview("WAITING", "Press Check now to have the model assess this chart.");
+  setAutoStatus("Manual checks only — press Check now when you want a signal.");
+  updateProps(); drawChart(); renderGatePanel();
   if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
   if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
   if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
@@ -1798,7 +2020,8 @@ function onTick(tick, subscription) {
   updateHero();
   drawChart();
   updateProps();
-  if (newM1Candle) requestAutoCheck(currentM1Bucket);
+  // no auto-check on a new M1 candle — the readiness panel is refreshed instead
+  if (newM1Candle || !lastGatePaint || Date.now() - lastGatePaint > 2000) renderGatePanel();
 }
 function updateHero() {
   if (!lastTick) return;
@@ -1813,6 +2036,41 @@ function updateHero() {
   const chg = openPrice ? (lastTick.quote - openPrice) / openPrice * 100 : 0;
   $("tickChange").textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
 }
+/* ================= live readiness panel =================
+   Everything a check would test, computed continuously with NO model call, so
+   the trader can see a genuine alignment the moment it happens and then spend
+   one manual check on it.                                     */
+function gateToneOf(verdict) {
+  return verdict === "LONG" ? "up" : verdict === "SHORT" ? "down" : "flat";
+}
+function renderGatePanel() {
+  const box = $("gateRows");
+  if (!box) return;
+  lastGatePaint = Date.now();
+  if (mode !== "scalping") {
+    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
+    return;
+  }
+  const slope = htfSlope();
+  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
+  const row = (k, v, tone, sub) =>
+    `<div class="gate-row"><span class="gate-k">${esc(k)}</span><span class="gate-v ${tone || ""}">${esc(v)}</span>`
+    + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
+  const slopeTone = slope.D === "up" ? "up" : slope.D === "down" ? "down" : "flat";
+  const toneOf = al => al === "aligned" ? (slope.D === "up" ? "up" : "down") : al === "against" ? (slope.D === "up" ? "down" : "up") : "flat";
+  const toneTxt = al => al === "aligned" ? "with the slope" : al === "against" ? "AGAINST the slope" : "noise band";
+  const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
+  const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
+  box.innerHTML = [
+    row("HTF slope · " + TF_LABEL[slope.tf], slope.label + "  (" + fmtSigned(slope.netAtr) + " ATR over 20 bars)", slopeTone),
+    row("HTF displacement · " + TF_LABEL[300], gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
+    row("LTF displacement · " + TF_LABEL[60], gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
+    row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
+  ].join("");
+  const preview = $("signalPreviewCall");
+  if (preview) preview.textContent = gate.verdict === "NO TRADE" ? "WAITING" : gate.verdict + " SETUP READY";
+}
+
 function updateProps() {
   const p = currentProps;
   const cls = classifyInstrument(p ? p.display_name : currentSym, p);
@@ -1820,16 +2078,16 @@ function updateProps() {
     ["Symbol", currentSym || "—"],
     ["Display name", (p && p.display_name) || "—"],
     ["Market", [p && p.market, p && p.submarket].filter(Boolean).join(" / ") || "—"],
-    ["Class", cls],
+    ["Class", (classMeta(cls) || {}).label || cls],
     ["Tradable", p && p.is_tradable !== undefined ? (p.is_tradable ? "Yes" : "No") : "—"],
     ["Last price", lastTick ? fmtPrice(lastTick.quote) : "—"]
   ];
   $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
   $("phSym").textContent = currentSym || "—";
   $("phName").textContent = (p && p.display_name) || "—";
-  const nice = cls === "forex" ? "Forex pair" : "Not a forex pair";
-  $("classChip").textContent = nice;
-  $("stClass").textContent = cls === "forex" ? "Forex only" : "Unavailable";
+  const meta = classMeta(cls);
+  $("classChip").textContent = meta ? meta.chip : "Unknown";
+  $("stClass").textContent = "Real markets";
   const fd = $("footDisc");
   if (fd) fd.textContent = CLASS_DISCLAIMER[cls] || CLASS_DISCLAIMER.unknown;
   const symInput = $("symbol");
@@ -1953,11 +2211,12 @@ function buildLegacyUserText() {
   const lines = [];
   lines.push(`Mode: ${MODE_PLAN[mode].name} (${panels.map(p => panelLabel(p)).join(" | ")})`);
   lines.push(`Symbol/market: ${name}`);
-  lines.push(`Instrument class: ${cls === "forex" ? "spot forex" : cls}`);
+  lines.push(`Instrument class: ${classLabelText(cls)}`);
+  if (currentProps && currentProps.pip_size) lines.push(`Quote precision: ${decimals} decimals (broker pip size ${currentProps.pip_size})`);
   if (currentProps) {
     const det = [currentProps.market, currentProps.submarket].filter(Boolean).join(", ");
     if (det) lines.push(`Instrument detail (broker feed): market ${det}`);
-    if (cls === "forex" && currentProps.is_tradable !== undefined)
+    if (currentProps.is_tradable !== undefined)
       lines.push(`Market status: ${currentProps.is_tradable ? "open" : "closed"}`);
   }
   if (lastTick) lines.push(`Live price: ${fmtPrice(lastTick.quote)} at ${new Date(lastTick.epoch * 1000).toISOString()} (for MARKET, entry.price must be this number; for BUY_LIMIT/SELL_LIMIT, use the resting level)`);
@@ -1989,18 +2248,23 @@ function closedBarsFor(tf) {
 }
 function formatDisplacement(tf, data, direction) {
   const label = TF_LABEL[tf] || String(tf);
-  if (!data.available) return `${label} last-three-closed-bar displacement: unavailable.`;
-  const aligned = direction === "up" || direction === "down"
-    ? data.direction === direction ? "aligned" : "not aligned"
-    : "no directional slope";
+  if (!data || !data.available) return `${label} last-${DISPLACEMENT_BARS}-closed-bar displacement: unavailable (needs ${DISPLACEMENT_BARS} closed bars).`;
+  const aligned = displacementAlignment(data, direction);
   const net = (data.net > 0 ? "+" : "") + fmtPrice(data.net);
-  return `${label} last three CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} (${data.direction}; ${aligned} with M5 slope).`;
+  const closes = data.closes.map(c => fmtPrice(c)).join(" -> ");
+  return [
+    `${label} last ${DISPLACEMENT_BARS} CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} = ${fmtSigned(data.netAtr)} ATR, direction ${displacementDirectionLabel(data)}, ${aligned} with the M5 slope.`,
+    `${label} closes oldest to newest: ${closes} (${data.countUp} up, ${data.countDown} down, ${data.of} steps).`,
+    `A reading between -${DISPLACEMENT_ATR_MIN} and +${DISPLACEMENT_ATR_MIN} ATR is inside the noise band and does NOT count as against the slope.`
+  ].join(" ");
 }
 function buildScalpingUserText(automatic = false) {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
   const slope = htfSlope();
-  const m5 = computeThreeBarDisplacement(closedBarsFor(300));
-  const m1 = computeThreeBarDisplacement(closedBarsFor(60));
+  // Five closed bars on BOTH timeframes, normalised by each timeframe's own ATR.
+  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
+  const m5 = gate.htf;
+  const m1 = gate.ltf;
   const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
   const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
   const rawM1 = barsByTf[60] || [];
@@ -2010,15 +2274,18 @@ function buildScalpingUserText(automatic = false) {
   const guard = closedM1.length > 1 && (slope.D === "up" || slope.D === "down")
     ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
     : { active: false, reasons: [], provisional: false };
-  window.__lastScalpMetrics = { slope, m5, m1, guard };
+  window.__lastScalpMetrics = { slope, m5, m1, guard, gate };
   window.__lastStruct = { trend: slope, guard, plan: { htf: 300 } };
+  const scalpCls = classifyInstrument(name, currentProps);
   const lines = [
-    `Setup: Forex Scalping (${tfSummary("scalping")})`,
-    `Forex pair: ${name} (${currentSym || "symbol unavailable"})`,
+    `Setup: Real-market Scalping (${tfSummary("scalping")})`,
+    `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
+    `Quote precision: ${decimals} decimals (all prices you print must use it)`,
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
-    automatic ? "Check timing: automatic request at the start of a new M1 candle; the AI response may arrive after its opening tick." : "Check timing: manual request; a valid signal is for the next M1 candle open.",
+    "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
     `M5 slope from closed M5 bars: ${slope.label} (normalized displacement ${Number(slope.netAtr || 0).toFixed(2)} ATR).`,
+    `App gate pre-check (slope is supreme): ${gate.verdict} — ${gate.reason}`,
     formatDisplacement(300, m5, slope.D),
     formatDisplacement(60, m1, slope.D),
     `Knife-guard warning (non-binding context): ${guard.active ? guard.reasons.join(", ") + (guard.provisional ? " (forming-bar warning)" : "") : "none"}.`
@@ -2134,8 +2401,8 @@ async function probeServer() {
     $("dotServer").className = "dot " + (ok ? "on" : "warn");
     $("stServer").textContent = ok ? "Ready" : "No key";
     $("modeMsg").innerHTML = ok
-      ? `✅ <span><b>Everything's ready</b> — automatic forex checks run on each new M1 candle while this page is open.</span>`
-      : `⚠️ <span>Automatic checks need an AI key. Add one in Settings.</span>`;
+      ? `✅ <span><b>Everything's ready</b> — press Check now whenever you want a fresh signal.</span>`
+      : `⚠️ <span>Checks need an AI key. Add one in Settings.</span>`;
   } catch (_) {
     $("dotServer").className = "dot warn";
     $("stServer").textContent = "No key";
@@ -2145,17 +2412,11 @@ function setAutoStatus(message) {
   const el = $("autoStatus");
   if (el) el.textContent = message;
 }
-function requestAutoCheck(bucket) {
-  if (mode !== "scalping" || !currentSym || !Number.isFinite(bucket) || bucket <= 0) return;
-  if (bucket === lastAutoM1Bucket) return;
-  lastAutoM1Bucket = bucket;
-  if (analysisInFlight) {
-    queuedAutoCheck = true;
-    setAutoStatus("New M1 candle detected; the latest check is queued.");
-    return;
-  }
-  void analyze(true, { automatic: true });
-}
+/* Automatic analysis is OFF.
+   There is no per-M1-candle trigger: a check only happens when the trader
+   presses "Check now". Slope, five-bar displacement and the knife-guard are
+   still recomputed on every tick for the readiness panel, which calls no model
+   and costs no quota. */
 async function analyze(fresh, options = {}) {
   const automatic = !!options.automatic;
   if (analysisInFlight) {
@@ -2189,7 +2450,7 @@ async function analyze(fresh, options = {}) {
     setAutoStatus("Checking the new M1 candle with the AI… the response may arrive after its open.");
   } else {
     showTab("report");
-    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} forex setup…</div>`;
+    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} ${esc((classMeta(classifyInstrument(currentProps ? currentProps.display_name : requestSymbol, currentProps)) || {}).label || "market")} setup…</div>`;
   }
   if ($("go")) $("go").disabled = true;
   const shot = buildComposite();
@@ -2272,10 +2533,7 @@ async function analyze(fresh, options = {}) {
   } finally {
     analysisInFlight = false;
     if ($("go")) $("go").disabled = false;
-    if (queuedAutoCheck) {
-      queuedAutoCheck = false;
-      if (mode === "scalping" && currentSym) setTimeout(() => { void analyze(true, { automatic: true }); }, 0);
-    }
+    // no auto-queue to drain: manual checks run one at a time by design
   }
 }
 async function callGemini(key, model, prompt, shot) {
@@ -2414,11 +2672,11 @@ function renderScalpingSignalReport(obj, meta) {
   if (status) status.textContent = `${meta && meta.automatic ? "Automatic check" : "Check"} complete · ${verdict} · ${checked}`;
   if (meta && meta.automatic && (verdict === "LONG" || verdict === "SHORT")) {
     const band = `${fmtPrice(bracket.low)}–${fmtPrice(bracket.high)}`;
-    toast(`Forex signal: ${verdict} · ${band} · ${currentProps && currentProps.display_name || currentSym || ""}`);
+    toast(`${verdict} signal: ${band} · ${currentProps && currentProps.display_name || currentSym || ""}`);
   }
   let html = "";
   if (meta && meta.reused) html += `<div class="reuse">Reused a recent result for this unchanged chart.</div>`;
-  html += `<div class="verdict ${cls}"><div class="vmain"><div class="vtxt">${verdict}</div></div><div class="vmeta"><span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "Forex pair")}</span><span class="vpill">M5 + M1 · Scalping</span></div></div>`;
+  html += `<div class="verdict ${cls}"><div class="vmain"><div class="vtxt">${verdict}</div></div><div class="vmeta"><span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "Market")}</span><span class="vpill">M5 + M1 · Scalping</span></div></div>`;
   if (bracket) {
     const quoteLine = referencePrice === null ? "" : `<div class="entry-bracket-reference">Quote at check: ${esc(fmtPrice(referencePrice))}</div>`;
     html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
@@ -2592,13 +2850,14 @@ function setMode(m, fromUser) {
   updateProps();
   barsByTf = {}; pendingTf = {};
   drawChart();
+  renderGatePanel();
   if (derivMode === "relay") relayCandles();
   else if (ws && ws.readyState === 1) fetchPanels();
   const mt = $("modeNameText");
   if (mt) mt.textContent = MODE_PLAN[m].name;
   const h = $("analyzeHint");
   if (h) h.innerHTML = m === "scalping"
-    ? "Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens."
+    ? "Nothing is sent to the AI until you press Check now. The readiness panel above updates live and costs no quota."
     : `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
   if (fromUser) toast(MODE_PLAN[m].name + " mode · " + tfSummary(m));
 }
@@ -2653,6 +2912,7 @@ window.addEventListener("resize", drawChart);
   probeServer();
   connectDeriv();
   drawChart();
+  renderGatePanel();
 })();
 
 </script>

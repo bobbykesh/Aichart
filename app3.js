@@ -1,3 +1,349 @@
+function updateProps() {
+  const p = currentProps;
+  const cls = classifyInstrument(p ? p.display_name : currentSym, p);
+  const rows = [
+    ["Symbol", currentSym || "—"],
+    ["Display name", (p && p.display_name) || "—"],
+    ["Market", [p && p.market, p && p.submarket].filter(Boolean).join(" / ") || "—"],
+    ["Class", (classMeta(cls) || {}).label || cls],
+    ["Tradable", p && p.is_tradable !== undefined ? (p.is_tradable ? "Yes" : "No") : "—"],
+    ["Last price", lastTick ? fmtPrice(lastTick.quote) : "—"]
+  ];
+  $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
+  $("phSym").textContent = currentSym || "—";
+  $("phName").textContent = (p && p.display_name) || "—";
+  const meta = classMeta(cls);
+  $("classChip").textContent = meta ? meta.chip : "Unknown";
+  $("stClass").textContent = "Real markets";
+  const fd = $("footDisc");
+  if (fd) fd.textContent = CLASS_DISCLAIMER[cls] || CLASS_DISCLAIMER.unknown;
+  const symInput = $("symbol");
+  if (symInput) symInput.value = (p && p.display_name) || currentSym || "";
+  const plan = $("panelPlan");
+  if (plan) plan.textContent = tfSummary(mode);
+}
+
+/* ================= sockets ================= */
+function connectDeriv() {
+  if (derivMode === "relay") return;
+  if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
+  const url = DERIV_ENDPOINTS[wsEndpoint % DERIV_ENDPOINTS.length];
+  try { ws = new WebSocket(url); } catch (e) { scheduleReconnect(); return; }
+  derivStatus("Connecting live prices…", url);
+  ws.onopen = () => {
+    reconnectDelay = 1500; wsFails = 0;
+    setChip(false);
+    $("stDeriv").textContent = "Connected";
+    derivStatus("Live prices updating");
+    derivSend({ active_symbols: "brief" });
+    keepAlive = setInterval(() => { if (ws && ws.readyState === 1) derivSend({ ping: 1 }); }, 25000);
+    if (currentSym) subscribeInstrument(currentSym);
+  };
+  ws.onmessage = ev => {
+    if (ev.data === "ping") { try { ws.send("pong"); } catch (_) {} return; }
+    let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+    if (m.active_symbols) { activeSymbols = normalizeActiveSymbols(m.active_symbols); buildMarketSelect(); return; }
+    if (m.candles) { onCandles(m); return; }
+    if (m.tick) { onTick(m.tick, m.subscription); return; }
+    if (m.error) { derivStatus("Couldn't load that market", "Deriv: " + (m.error.message || "")); }
+  };
+  ws.onclose = e => {
+    if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
+    wsFails++;
+    if (wsFails % 2 === 0) wsEndpoint++;
+    if (e && e.code === 1006) ws1006++; else ws1006 = 0;
+    if ((ws1006 >= 2 || wsFails >= 4) && derivMode === "ws") { startRelay(); return; }
+    setChip(true); $("stDeriv").textContent = "Reconnecting";
+    scheduleReconnect();
+  };
+  ws.onerror = () => derivStatus("Live prices unavailable", "socket error");
+}
+function scheduleReconnect() {
+  setTimeout(connectDeriv, reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 1.6, 10000);
+}
+async function relayFetch(payload) {
+  const r = await fetch("/api/deriv?payload=" + encodeURIComponent(JSON.stringify(payload)));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d.data;
+}
+function startRelay() {
+  if (derivMode === "relay") return;
+  derivMode = "relay";
+  try { if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(); } } catch (_) {}
+  derivStatus("Using backup connection…");
+  (async () => {
+    try {
+      const m = await relayFetch({ active_symbols: "brief", product_type: "basic" });
+      activeSymbols = normalizeActiveSymbols(m.active_symbols || []);
+      buildMarketSelect();
+    } catch (e) { derivStatus("Live prices unavailable", "relay: " + e.message); }
+  })();
+}
+async function relayCandles() {
+  if (!currentSym) return;
+  for (const p of panelsOf(mode)) {
+    try {
+      const m = await relayFetch({ ticks_history: currentSym, count: 200, granularity: p.tf, style: "candles", end: "latest" });
+      barsByTf[p.tf] = (m.candles || []).map(c => ({ epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close }));
+      drawChart();
+    } catch (e) { derivStatus("Live prices unavailable", "relay candles: " + e.message); }
+  }
+}
+async function relayPollTick() {
+  if (relayPoll) clearInterval(relayPoll);
+  const pull = async () => {
+    if (!currentSym) return;
+    try {
+      const m = await relayFetch({ ticks_history: currentSym, count: 1, end: "latest", style: "ticks" });
+      const pr = m.history && m.history.prices, tm = m.history && m.history.times;
+      if (!pr || !pr.length) return;
+      onTick({ quote: pr[pr.length - 1], epoch: +(tm && tm[tm.length - 1]) }, null);
+    } catch (_) {}
+  };
+  relayPoll = setInterval(pull, 2000);
+  pull();
+}
+
+/* ================= user text for the model ================= */
+function buildPriorReads() {
+  const rows = historyFor(currentSym, mode, 5);
+  if (!rows.length) return "";
+  const live = lastTick ? fmtPrice(lastTick.quote) : null;
+  const out = [];
+  out.push("");
+  out.push("## YOUR PRIOR READS ON THIS INSTRUMENT");
+  out.push("Your own earlier calls on this same instrument in this same mode, kept by the browser. Oldest at the bottom.");
+  out.push("Treat them as context, never as commitments:");
+  out.push("- If the market has invalidated one of these, say so plainly and change your mind. Do not defend an old call.");
+  out.push("- Do not carry over a level, a bias or a stop that the current panels no longer support.");
+  out.push("- If nothing material has changed, repeating the same call is correct. Say the setup is unchanged.");
+  if (live) out.push("- Any entry price listed below is historical. The live price is " + live + ", and your entry.price must be that number.");
+  rows.forEach(e => {
+    const when = new Date(e.ts).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    const head = when + " | " + e.verdict + (e.conviction ? " (" + e.conviction + " conviction)" : "");
+    const body = e.verdict === "NO TRADE"
+      ? "no trade" + (e.note ? ": " + e.note : "")
+      : "entry " + e.entry + " stop " + e.stop + " TP1 " + e.tp1 + (e.rr ? ", R:R " + e.rr : "") + (e.note ? " - " + e.note : "");
+    const oc = histOutcome(e);
+    out.push("- " + head + " | " + body + (oc ? " | since: " + oc : ""));
+  });
+  return out.join("\n");
+}
+function buildLegacyUserText() {
+  const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
+  const cls = classifyInstrument(name, currentProps);
+  const panels = panelsOf(mode);
+  const lines = [];
+  lines.push(`Mode: ${MODE_PLAN[mode].name} (${panels.map(p => panelLabel(p)).join(" | ")})`);
+  lines.push(`Symbol/market: ${name}`);
+  lines.push(`Instrument class: ${classLabelText(cls)}`);
+  if (currentProps && currentProps.pip_size) lines.push(`Quote precision: ${decimals} decimals (broker pip size ${currentProps.pip_size})`);
+  if (currentProps) {
+    const det = [currentProps.market, currentProps.submarket].filter(Boolean).join(", ");
+    if (det) lines.push(`Instrument detail (broker feed): market ${det}`);
+    if (currentProps.is_tradable !== undefined)
+      lines.push(`Market status: ${currentProps.is_tradable ? "open" : "closed"}`);
+  }
+  if (lastTick) lines.push(`Live price: ${fmtPrice(lastTick.quote)} at ${new Date(lastTick.epoch * 1000).toISOString()} (for MARKET, entry.price must be this number; for BUY_LIMIT/SELL_LIMIT, use the resting level)`);
+  const ltf = panels[panels.length - 1];
+  const arr = barsByTf[ltf.tf] || [];
+  if (arr.length) {
+    const bucket = lastTick ? Math.floor(lastTick.epoch / ltf.tf) * ltf.tf : null;
+    lines.push(`Last candle on ${TF_LABEL[ltf.tf]}: ${bucket === arr[arr.length - 1].epoch ? "open" : "closed"}`);
+  }
+  const notes = $("notes") && $("notes").value.trim();
+  if (notes) lines.push(`Trader notes: ${notes}`);
+  // The app-computed slope trend is the only direction the model is given, so
+  // the STRUCTURE block is attached for every prompt version.
+  if (typeof analyzeStructure === "function" && barsByTf) {
+    const live = lastTick && lastTick.quote != null ? Number(lastTick.quote) : null;
+    const sp = (currentProps && Number(currentProps.spread)) || 0;
+    const st = analyzeStructure(barsByTf, mode, live, sp, true);
+    window.__lastStruct = st;
+    if (st && st.structureText) lines.push("", st.structureText);
+    if (st && st.fiveBarText) lines.push("", st.fiveBarText);
+  }
+  return lines.join("\n") + buildPriorReads();
+}
+
+function closedBarsFor(tf) {
+  const raw = barsByTf[tf] || [];
+  // The final live bar is still forming. Only closed candles may confirm displacement.
+  return raw.length > 1 ? raw.slice(0, -1) : [];
+}
+function formatDisplacement(tf, data, direction) {
+  const label = TF_LABEL[tf] || String(tf);
+  if (!data || !data.available) return `${label} last-${DISPLACEMENT_BARS}-closed-bar displacement: unavailable (needs ${DISPLACEMENT_BARS} closed bars).`;
+  const aligned = displacementAlignment(data, direction);
+  const net = (data.net > 0 ? "+" : "") + fmtPrice(data.net);
+  const closes = data.closes.map(c => fmtPrice(c)).join(" -> ");
+  return [
+    `${label} last ${DISPLACEMENT_BARS} CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} = ${fmtSigned(data.netAtr)} ATR, direction ${displacementDirectionLabel(data)}, ${aligned} with the M5 slope.`,
+    `${label} closes oldest to newest: ${closes} (${data.countUp} up, ${data.countDown} down, ${data.of} steps).`,
+    `A reading between -${DISPLACEMENT_ATR_MIN} and +${DISPLACEMENT_ATR_MIN} ATR is inside the noise band and does NOT count as against the slope.`
+  ].join(" ");
+}
+function buildScalpingUserText(automatic = false) {
+  const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
+  const slope = htfSlope();
+  // Five closed bars on BOTH timeframes, normalised by each timeframe's own ATR.
+  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
+  const m5 = gate.htf;
+  const m1 = gate.ltf;
+  const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
+  const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
+  const rawM1 = barsByTf[60] || [];
+  const formingM1 = rawM1.length > 1 ? rawM1[rawM1.length - 1] : null;
+  const closedM1 = closedBarsFor(60);
+  const spread = currentProps && Number(currentProps.spread) || 0;
+  const guard = closedM1.length > 1 && (slope.D === "up" || slope.D === "down")
+    ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
+    : { active: false, reasons: [], provisional: false };
+  window.__lastScalpMetrics = { slope, m5, m1, guard, gate };
+  window.__lastStruct = { trend: slope, guard, plan: { htf: 300 } };
+  const scalpCls = classifyInstrument(name, currentProps);
+  const lines = [
+    `Setup: Real-market Scalping (${tfSummary("scalping")})`,
+    `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
+    `Quote precision: ${decimals} decimals (all prices you print must use it)`,
+    `Broker market status: ${status}`,
+    `Live price at check: ${live}`,
+    "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
+    `M5 slope from closed M5 bars: ${slope.label} (normalized displacement ${Number(slope.netAtr || 0).toFixed(2)} ATR).`,
+    `App gate pre-check (slope is supreme): ${gate.verdict} — ${gate.reason}`,
+    formatDisplacement(300, m5, slope.D),
+    formatDisplacement(60, m1, slope.D),
+    `Knife-guard warning (non-binding context): ${guard.active ? guard.reasons.join(", ") + (guard.provisional ? " (forming-bar warning)" : "") : "none"}.`
+  ];
+  const notes = $("notes") && $("notes").value.trim();
+  if (notes) lines.push(`Trader notes: ${notes}`);
+  return lines.join("\n");
+}
+function buildUserText(automatic = false) {
+  return mode === "scalping" ? buildScalpingUserText(automatic) : buildLegacyUserText();
+}
+
+/* ================= call the model ================= */
+function loadCache() { try { return JSON.parse(localStorage.getItem("chartAgentCache_v3") || "{}"); } catch (_) { return {}; } }
+function saveCache(c) {
+  // keep only entries still inside the 30-minute TTL so the quota is never exhausted
+  const now = Date.now(), out = {};
+  Object.keys(c || {}).forEach(k => {
+    const e = c[k];
+    if (e && e.ts && now - e.ts < 30 * 60 * 1000) out[k] = e;
+  });
+  try { localStorage.setItem("chartAgentCache_v3", JSON.stringify(out)); } catch (_) {}
+}
+
+/* ================= memory: this browser's own past reads ================= */
+const HIST_KEY = "chartAgentHistory_v1";
+const HIST_PER_KEY = 8;                           // kept per instrument + mode
+const HIST_TOTAL_MAX = 240;                       // overall cap
+const HIST_MAX_AGE = 1000 * 60 * 60 * 24 * 30;    // 30 days
+function readHistory() {
+  try { const a = JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+}
+function writeHistory(a) { try { localStorage.setItem(HIST_KEY, JSON.stringify(a)); } catch (_) {} }
+function histKey(sym, m) { return String(sym || "") + "|" + String(m || ""); }
+function historyFor(sym, m, limit) {
+  const key = histKey(sym, m), now = Date.now();
+  return readHistory()
+    .filter(e => e && histKey(e.sym, e.mode) === key && now - e.ts < HIST_MAX_AGE)
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, limit || HIST_PER_KEY);
+}
+function pushHistory(obj, price) {
+  if (!obj || !currentSym) return;
+  const v = String(obj.verdict || "NO TRADE").toUpperCase();
+  const isTrade = v === "LONG" || v === "SHORT";
+  const en = obj.entry || {}, rk = obj.risk || {}, tg = obj.targets || {}, nv = obj.not_viable || {};
+  const rec = {
+    ts: Date.now(),
+    sym: currentSym,
+    name: (currentProps && currentProps.display_name) || currentSym,
+    mode: mode,
+    verdict: isTrade ? v : "NO TRADE",
+    conviction: String(obj.conviction || ""),
+    entry: isTrade ? String(en.price || "") : "",
+    stop: isTrade ? String(rk.stop || "") : "",
+    tp1: isTrade ? String(tg.tp1 || "") : "",
+    rr: isTrade ? String(tg.rr != null && tg.rr !== "" ? tg.rr : (tg.rr_tp1 != null ? tg.rr_tp1 : "")) : "",
+    note: String(isTrade ? (obj.why || obj.thesis || "") : (nv.reason || "")).replace(/\s+/g, " ").slice(0, 160),
+    price: typeof price === "number" ? price : null
+  };
+  const all = readHistory();
+  const same = all.filter(e => histKey(e.sym, e.mode) === histKey(rec.sym, rec.mode)).sort((a, b) => b.ts - a.ts)[0];
+  // pressing analyze twice on an unchanged read must not stack duplicates
+  if (same && same.verdict === rec.verdict && same.entry === rec.entry && Date.now() - same.ts < 60000) return;
+  all.push(rec);
+  const kept = [], seen = {};
+  all.sort((a, b) => b.ts - a.ts).forEach(e => {
+    const k = histKey(e.sym, e.mode);
+    seen[k] = (seen[k] || 0) + 1;
+    if (seen[k] <= HIST_PER_KEY && Date.now() - e.ts < HIST_MAX_AGE && kept.length < HIST_TOTAL_MAX) kept.push(e);
+  });
+  writeHistory(kept);
+}
+// what the market has done to a past call since it was made
+function histOutcome(e, now) {
+  const p = typeof now === "number" ? now : (lastTick ? lastTick.quote : null);
+  if (p === null) return "";
+  if (e.verdict === "NO TRADE") return e.price ? "price was " + fmtPrice(e.price) + ", now " + fmtPrice(p) : "";
+  const stop = parseFloat(e.stop), tp1 = parseFloat(e.tp1);
+  if (e.verdict === "LONG") {
+    if (!isNaN(tp1) && p >= tp1) return "TP1 reached";
+    if (!isNaN(stop) && p <= stop) return "stopped out";
+  } else {
+    if (!isNaN(tp1) && p <= tp1) return "TP1 reached";
+    if (!isNaN(stop) && p >= stop) return "stopped out";
+  }
+  return "still open";
+}
+function fingerprint(b64) {
+  let h = 5381;
+  const seed = mode + "|" + currentSym + "|";
+  for (let i = 0; i < seed.length; i++) h = ((h << 5) + h + seed.charCodeAt(i)) | 0;
+  for (let i = 0; i < b64.length; i += 997) h = ((h << 5) + h + b64.charCodeAt(i)) | 0;
+  h = ((h << 5) + h + b64.length) | 0;
+  return seed + (h >>> 0);
+}
+function fillModels() {
+  const sel = $("model");
+  const prev = sel.value;
+  const opts = MODEL_OPTIONS[$("provider").value] || [];
+  if (!opts.length) { sel.innerHTML = `<option value="">your own model (below)</option>`; sel.disabled = true; return; }
+  sel.disabled = false;
+  sel.innerHTML = opts.map(o => `<option value="${o.v}">${o.l}</option>`).join("");
+  if (opts.some(o => o.v === prev)) sel.value = prev;
+}
+async function probeServer() {
+  try {
+    const r = await fetch("/api/analyze", { method: "GET" });
+    if (!r.ok) throw new Error("no function");
+    const d = await r.json();
+    serverKeys = { gemini: !!(d.hasGemini || d.hasKey), openrouter: !!d.hasOpenRouter };
+    const ok = serverKeys.gemini || serverKeys.openrouter;
+    $("dotServer").className = "dot " + (ok ? "on" : "warn");
+    $("stServer").textContent = ok ? "Ready" : "No key";
+    $("modeMsg").innerHTML = ok
+      ? `✅ <span><b>Everything's ready</b> — press Check now whenever you want a fresh signal.</span>`
+      : `⚠️ <span>Checks need an AI key. Add one in Settings.</span>`;
+  } catch (_) {
+    $("dotServer").className = "dot warn";
+    $("stServer").textContent = "No key";
+  }
+}
+function setAutoStatus(message) {
+  const el = $("autoStatus");
+  if (el) el.textContent = message;
+}
+/* Automatic analysis is OFF.
+   There is no per-M1-candle trigger: a check only happens when the trader
+   presses "Check now". Slope, five-bar displacement and the knife-guard are
+   still recomputed on every tick for the readiness panel, which calls no model
+   and costs no quota. */
 async function analyze(fresh, options = {}) {
   const automatic = !!options.automatic;
   if (analysisInFlight) {
@@ -31,7 +377,7 @@ async function analyze(fresh, options = {}) {
     setAutoStatus("Checking the new M1 candle with the AI… the response may arrive after its open.");
   } else {
     showTab("report");
-    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} forex setup…</div>`;
+    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} ${esc((classMeta(classifyInstrument(currentProps ? currentProps.display_name : requestSymbol, currentProps)) || {}).label || "market")} setup…</div>`;
   }
   if ($("go")) $("go").disabled = true;
   const shot = buildComposite();
@@ -114,10 +460,7 @@ async function analyze(fresh, options = {}) {
   } finally {
     analysisInFlight = false;
     if ($("go")) $("go").disabled = false;
-    if (queuedAutoCheck) {
-      queuedAutoCheck = false;
-      if (mode === "scalping" && currentSym) setTimeout(() => { void analyze(true, { automatic: true }); }, 0);
-    }
+    // no auto-queue to drain: manual checks run one at a time by design
   }
 }
 async function callGemini(key, model, prompt, shot) {
@@ -188,288 +531,3 @@ function extractJson(text) {
 }
 
 /* ================= report ================= */
-function historyCardHtml() {
-  // the entry recorded moments ago is the report being shown right now; older reads belong here
-  const rows = historyFor(currentSym, mode, 5).filter(e => Date.now() - e.ts > 10000).slice(0, 4);
-  if (!rows.length) return "";
-  const body = rows.map(e => {
-    const t = new Date(e.ts);
-    const when = t.toISOString().slice(0, 10) + " " + t.toISOString().slice(11, 16) + " UTC";
-    const call = e.verdict === "LONG" ? '<b class="up">LONG</b>'
-      : e.verdict === "SHORT" ? '<b class="down">SHORT</b>' : "<b>NO TRADE</b>";
-    const plan = e.verdict === "NO TRADE"
-      ? esc((e.note || "no trade").slice(0, 90))
-      : "entry " + esc(e.entry) + " · stop " + esc(e.stop) + " · TP1 " + esc(e.tp1);
-    return `<tr><td>${esc(when)}</td><td>${call}</td><td>${plan}</td><td>${esc(histOutcome(e) || "—")}</td></tr>`;
-  }).join("");
-  return `<div id="histCard"><h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:16px 0 8px">Your past reads here</h3>
-    <table class="levels"><tr><th>When</th><th>Call</th><th>Plan</th><th>Since</th></tr>${body}</table>
-    <div class="hint" id="histFoot" style="margin-top:8px">Kept in this browser only, and sent with this analysis as context.
-      <a href="#" id="forgetHist" style="color:#4c8dff;text-decoration:none">Forget this instrument</a></div></div>`;
-}
-function updateSignalPreview(verdict, reason, bracket, referencePrice) {
-  const call = $("signalPreviewCall");
-  const note = $("signalPreviewReason");
-  const band = $("signalPreviewBracket");
-  if (call) {
-    call.textContent = verdict;
-    call.className = "signal-preview-call " + (verdict === "LONG" ? "long" : verdict === "SHORT" ? "short" : "no-trade");
-  }
-  if (note) note.textContent = reason || "No confluence feedback returned.";
-  if (band) {
-    if ((verdict === "LONG" || verdict === "SHORT") && bracket) {
-      const quote = referencePrice != null && Number.isFinite(Number(referencePrice))
-        ? ` · Quote at check ${fmtPrice(referencePrice)}` : "";
-      band.textContent = `Entry bracket: ${fmtPrice(bracket.low)}–${fmtPrice(bracket.high)}${quote}`;
-      band.classList.add("show");
-    } else {
-      band.textContent = "";
-      band.classList.remove("show");
-    }
-  }
-}
-function renderScalpingSignalReport(obj, meta) {
-  const R = $("result");
-  if (!obj) { R.innerHTML = `<div class="err">No signal came back.</div>`; return; }
-  if (obj.error) { R.innerHTML = `<div class="err">⚠️ ${esc(obj.error)}</div>`; return; }
-  const raw = String(obj.verdict || obj.signal || "NO TRADE").trim().toUpperCase();
-  let verdict = ["LONG", "SHORT", "NO TRADE"].includes(raw) ? raw : "NO TRADE";
-  let reason = String(obj.reason || "No clear confluence feedback was returned.").replace(/\s+/g, " ").trim().slice(0, 240);
-  let bracket = null;
-  if (verdict === "LONG" || verdict === "SHORT") {
-    const candidate = obj.entry_bracket;
-    const low = candidate && typeof candidate === "object" && !Array.isArray(candidate) ? Number(candidate.low) : NaN;
-    const high = candidate && typeof candidate === "object" && !Array.isArray(candidate) ? Number(candidate.high) : NaN;
-    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high > low) {
-      bracket = { low, high };
-    } else {
-      verdict = "NO TRADE";
-      reason = "No valid entry bracket was returned, so no signal is shown.";
-    }
-  }
-  const referencePrice = meta && meta.referencePrice != null && Number.isFinite(Number(meta.referencePrice))
-    ? Number(meta.referencePrice) : null;
-  const cls = verdict === "LONG" ? "v-long" : verdict === "SHORT" ? "v-short" : "v-none";
-  updateSignalPreview(verdict, reason, bracket, referencePrice);
-  const status = $("autoStatus");
-  const checked = new Date().toISOString().slice(11, 19) + " UTC";
-  if (status) status.textContent = `${meta && meta.automatic ? "Automatic check" : "Check"} complete · ${verdict} · ${checked}`;
-  if (meta && meta.automatic && (verdict === "LONG" || verdict === "SHORT")) {
-    const band = `${fmtPrice(bracket.low)}–${fmtPrice(bracket.high)}`;
-    toast(`Forex signal: ${verdict} · ${band} · ${currentProps && currentProps.display_name || currentSym || ""}`);
-  }
-  let html = "";
-  if (meta && meta.reused) html += `<div class="reuse">Reused a recent result for this unchanged chart.</div>`;
-  html += `<div class="verdict ${cls}"><div class="vmain"><div class="vtxt">${verdict}</div></div><div class="vmeta"><span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "Forex pair")}</span><span class="vpill">M5 + M1 · Scalping</span></div></div>`;
-  if (bracket) {
-    const quoteLine = referencePrice === null ? "" : `<div class="entry-bracket-reference">Quote at check: ${esc(fmtPrice(referencePrice))}</div>`;
-    html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
-  }
-  html += `<div class="whyline"><b>Confluence feedback:</b> ${esc(reason)}</div>`;
-  html += `<div class="hint" style="margin-top:12px">Entry bracket is a reference zone. Execution and risk management remain with the trader.</div>`;
-  R.innerHTML = html;
-}
-function renderReport(obj, meta) {
-  if (mode === "scalping") return renderScalpingSignalReport(obj, meta);
-  return renderLegacyReport(obj, meta);
-}
-function renderLegacyReport(obj, meta) {
-  const R = $("result");
-  if (!obj) { R.innerHTML = `<div class="err">No report came back.</div>`; return; }
-  if (obj.error) { R.innerHTML = `<div class="err">⚠️ ${esc(obj.error)}</div>`; return; }
-  const v = String(obj.verdict || "NO TRADE").toUpperCase();
-  const isTrade = v === "LONG" || v === "SHORT";
-  // v1 replies carry instrument.class; v2 replies carry instrument_class.
-  const instRaw = (obj.instrument && obj.instrument.class) || obj.instrument_class || "";
-  const cls = classifyInstrument(instRaw || currentSym, currentProps);
-  const instTxt = instRaw || cls;
-  const tfs = obj.timeframes || {};
-  const panels = panelsOf(mode);
-
-  let html = "";
-  if (meta && meta.reused) {
-    const mins = Math.max(0, Math.round((Date.now() - meta.ts) / 60000));
-    html += `<div class="reuse">💾 Same chart as ${mins < 1 ? "moments" : mins + " min"} ago — reused so it costs nothing.</div>`;
-  }
-  const vCls = v === "LONG" ? "v-long" : v === "SHORT" ? "v-short" : "v-none";
-  const stPhase = (obj.setup && obj.setup.phase) || (window.__lastStruct && window.__lastStruct.phase) || "";
-  const phaseChip = stPhase && stPhase !== "none" ? `<span class="vpill">${esc(stPhase.replace(/_/g, " ").toUpperCase())}</span>` : "";
-  const appVeto = window.__lastStruct && window.__lastStruct.guard && window.__lastStruct.guard.active;
-  const vetoedByApp = appVeto && isTrade;
-  html += `<div class="verdict ${vCls}"><div class="vmain"><div class="vtxt">${esc(vetoedByApp ? "VETOED BY APP (" + v + ")" : (isTrade ? v : "NO TRADE"))}</div>${phaseChip}`
-        + (obj.conviction ? `<span class="conv">${esc(obj.conviction)} conviction</span>` : "")
-        + `</div><div class="vmeta">`
-        + `<span class="vpill vmode">${esc(instTxt)} · ${esc(MODE_PLAN[mode].name)}</span>`
-        + `<span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "")} · ${esc(tfSummary(mode))}</span>`
-        + `</div></div>`;
-
-  // timeframe roles actually read
-  if (tfs.htf || tfs.ltf || tfs.timing) {
-    const rows = [];
-    panels.forEach(p => {
-      const key = p.role === "HTF" ? "htf" : p.role === "TIMING" ? "timing" : "ltf";
-      const read = tfs[key];
-      if (read) rows.push(`<tr><td>${esc(panelLabel(p))}</td><td>${esc(read)}</td></tr>`);
-    });
-    if (rows.length) html += `<div class="report-grid" style="grid-template-columns:1fr"><div><h3>Timeframe read</h3><table class="levels"><tr><th>Panel</th><th>What it says</th></tr>${rows.join("")}</table></div></div>`;
-  }
-
-  // trend (slope) — the single authoritative direction read
-  const tr = (window.__lastStruct && window.__lastStruct.trend) || null;
-  if (tr) {
-    const tLabel = tr.label || (tr.D === "up" ? "UP" : tr.D === "down" ? "DOWN" : "FLAT");
-    const tCls = tr.D === "up" ? "struct-up" : tr.D === "down" ? "struct-down" : "struct-range";
-    const arrow = tr.D === "up" ? "▲" : tr.D === "down" ? "▼" : "▬";
-    const net = tr.netAtr != null ? ` · ${Number(tr.netAtr) > 0 ? "+" : ""}${Number(tr.netAtr).toFixed(2)} ATR` : "";
-    const _htfTf = (window.__lastStruct && window.__lastStruct.plan && window.__lastStruct.plan.htf);
-    const htfName = _htfTf != null ? (TF_LABEL[_htfTf] || String(_htfTf)) : "";
-    html += `<div class="swings-head"><h3>Trend (slope) — ${esc(htfName)}</h3><span class="struct-badge ${tCls}">${arrow} ${esc(tLabel)}</span></div>`;
-    html += `<div class="hint" style="margin:0 0 6px">Regression slope = <b>${esc(tr.slope != null ? Number(tr.slope).toFixed(4) : "—")}</b>${esc(net)} · app-computed from closed bars, authoritative.</div>`;
-  }
-
-  // The v2 prompt returns rr_tp1 / horizon {estimate, unit} / thesis, so read
-  // both shapes instead of printing blanks and "[object Object]".
-  const fmtVal = x => (x == null || x === "" ? "—" : String(x));
-  const fmtHorizon = h => {
-    if (h == null || h === "") return "—";
-    if (typeof h === "object") return (((h.estimate != null ? h.estimate : "") + " " + (h.unit || "")).trim()) || "—";
-    return String(h);
-  };
-  if (isTrade) {
-    const en = obj.entry || {}, rk = obj.risk || {}, tg = obj.targets || {};
-    const rr = tg.rr != null && tg.rr !== "" ? tg.rr : tg.rr_tp1;
-    const tk = (label, val, cls, span) => `<div class="tk${span ? " " + span : ""}"><div class="tl">${label}</div><div class="tv ${cls || ""}">${val}</div></div>`;
-    html += `<div class="ticket">
-      ${tk("Entry", `${esc(en.type || "MARKET")} ${esc(fmtVal(en.price))}`)}
-      ${tk("Stop", esc(fmtVal(rk.stop)), "down")}
-      ${tk("TP1", esc(fmtVal(tg.tp1)), "up")}
-      ${tk("R : R", esc(fmtVal(rr)))}
-      ${tk("Horizon", esc(fmtHorizon(obj.horizon)), "", "hz")}
-      ${tk("Invalidation", esc(rk.invalidation || "—"), "small", "span3")}
-    </div>`;
-    const why = obj.why || obj.thesis;
-    if (why) html += `<div class="whyline"><b>Why now:</b> ${esc(why)}</div>`;
-    if (en.trigger_confirmed) html += `<div class="hint">Trigger: ${esc(en.trigger_confirmed)}</div>`;
-    if (rk.stop_reason) html += `<div class="hint">Stop sits there because: ${esc(rk.stop_reason)}</div>`;
-    if (rk.stop_distance != null && rk.stop_distance !== "") html += `<div class="hint">Stop distance: ${esc(rk.stop_distance)}</div>`;
-    if (tg.runner) html += `<div class="hint">Runner: ${esc(tg.runner)}</div>`;
-    if (tg.tp2 != null && tg.tp2 !== "") html += `<div class="hint">TP2: ${esc(tg.tp2)}${tg.rr_tp2 != null && tg.rr_tp2 !== "" ? ` (R:R ${esc(tg.rr_tp2)})` : ""}</div>`;
-  } else {
-    const nv = obj.not_viable || {};
-    const watch = nv.what_would_make_it_viable || nv.would_flip_if;
-    html += `<div class="noviable"><b>Not viable right now — no market entry worth taking.</b>
-      <p>${esc(nv.reason || "No clean market entry at the current price.")}</p>
-      ${watch ? `<p class="watch"><b>Watch for:</b> ${esc(watch)}</p>` : ""}</div>`;
-  }
-
-  // v1 replies describe the chart with context.* and levels[]; v2 replies use
-  // setup.* and a single trigger object. Show whichever the model actually sent.
-  const cx = obj.context || {};
-  const setup = obj.setup || {};
-  const appTrend = (window.__lastStruct && window.__lastStruct.trend) || null;
-  const visStructure = cx.structure || (appTrend ? (appTrend.D === "up" ? "up" : appTrend.D === "down" ? "down" : "range") : "");
-  const visCandle = cx.last_candle ? "last candle " + cx.last_candle : (setup.last_candle_read || "");
-  const visSummary = cx.summary || "";
-  const visMomentum = cx.momentum || (setup.momentum_read ? "Momentum: " + setup.momentum_read : "");
-  const lv = (obj.levels || []).map(l =>
-    `<tr><td>${esc(l.type || "")}</td><td>${esc(l.price || "")}</td><td>${esc(l.distance || "")}</td><td>${esc(l.note || "")}${l.tf ? ` <span style="color:var(--muted2)">·${esc(l.tf)}</span>` : ""}</td></tr>`
-  ).join("");
-  const trg = obj.trigger || null;
-  const trigTable = trg ? `<table class="levels">
-      <tr><th>Trigger</th><th>Price</th><th>Detail</th></tr>
-      <tr><td>Level</td><td>${esc(fmtVal(trg.level))}</td><td>${esc([trg.direction, String(trg.type || "").replace(/_/g, " "), trg.panel].filter(Boolean).join(" · "))}</td></tr>
-      ${trg.stop_beyond != null && trg.stop_beyond !== "" ? `<tr><td>Stop beyond</td><td>${esc(trg.stop_beyond)}</td><td></td></tr>` : ""}
-      ${trg.cancel_if != null && trg.cancel_if !== "" ? `<tr><td>Cancel if</td><td>${esc(trg.cancel_if)}</td><td>close beyond</td></tr>` : ""}
-      ${trg.rr_at_trigger != null && trg.rr_at_trigger !== "" ? `<tr><td>R:R at trigger</td><td>${esc(trg.rr_at_trigger)}</td><td></td></tr>` : ""}
-      ${trg.expires_after != null && trg.expires_after !== "" ? `<tr><td>Expires after</td><td>${esc(trg.expires_after)}</td><td>closed ${esc(trg.panel || "")} bars</td></tr>` : ""}
-      ${trg.condition ? `<tr><td>Condition</td><td colspan="2">${esc(trg.condition)}</td></tr>` : ""}
-    </table>` : "";
-  html += `<div class="report-grid">
-    <div><h3>What is visible</h3>
-      <div class="hint" style="margin:0 0 6px">Trend (slope): <b>${esc(visStructure || "—")}</b>${visCandle ? " · " + esc(visCandle) : ""}</div>
-      ${visSummary ? `<p class="whyline">${esc(visSummary)}</p>` : ""}
-      ${visMomentum ? `<p class="whyline">${esc(visMomentum)}</p>` : ""}
-      ${setup.counter_candle_veto === true ? `<p class="whyline">Counter-candle veto: active</p>` : ""}
-    </div>
-    <div><h3>${lv ? "Key levels" : (trg ? "Trigger" : "Key levels")}</h3>
-      ${lv ? `<table class="levels"><tr><th>Type</th><th>Price</th><th>From price</th><th>Note</th></tr>${lv}</table>` : (trigTable || `<div class="hint">No levels returned.</div>`)}
-    </div>
-  </div>`;
-
-  if (obj.flip) html += `<div class="flip"><b>Would flip if:</b> ${esc(obj.flip)} <span style="color:#6b7385">— not a trade</span></div>`;
-  const cav = (obj.caveats || []).filter(Boolean);
-  if (cav.length) html += `<h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:14px 0 8px">Caveats</h3><ul class="cav">${cav.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`;
-
-  html += historyCardHtml();
-  R.innerHTML = html + `<div class="hint" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px">${esc(obj.disclaimer || "Educational chart analysis only — not financial advice.")}</div>`;
-  const fh = $("forgetHist");
-  if (fh) fh.addEventListener("click", ev => {
-    ev.preventDefault();
-    const key = histKey(currentSym, mode);
-    writeHistory(readHistory().filter(e => histKey(e.sym, e.mode) !== key));
-    const card = $("histCard");
-    if (card) card.innerHTML = '<div class="hint">History cleared for this instrument.</div>';
-    toast("Forgot past reads for this instrument");
-  });
-}
-
-/* ================= tabs / settings / events ================= */
-function showTab(name) {
-  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + name));
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  document.querySelectorAll(".mobile-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  if (name === "chart") requestAnimationFrame(drawChart);
-}
-document.querySelectorAll(".nav-btn, .mobile-tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-$("topSettingsBtn").addEventListener("click", () => showTab("settings"));
-
-function setMode(m, fromUser) {
-  if (!MODE_PLAN[m]) return;
-  if (fromUser && m !== "scalping") return;
-  mode = m;
-  lastAutoM1Bucket = null;
-  queuedAutoCheck = false;
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
-  localStorage.setItem("chartAgentMode", m);
-  updateProps();
-  barsByTf = {}; pendingTf = {};
-  drawChart();
-  if (derivMode === "relay") relayCandles();
-  else if (ws && ws.readyState === 1) fetchPanels();
-  const mt = $("modeNameText");
-  if (mt) mt.textContent = MODE_PLAN[m].name;
-  const h = $("analyzeHint");
-  if (h) h.innerHTML = m === "scalping"
-    ? "Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens."
-    : `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
-  if (fromUser) toast(MODE_PLAN[m].name + " mode · " + tfSummary(m));
-}
-document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode, true)));
-
-$("refreshChart").addEventListener("click", () => {
-  if (derivMode === "relay") relayCandles();
-  else if (ws && ws.readyState === 1) fetchPanels();
-  toast("Charts refreshed");
-});
-$("go").addEventListener("click", () => analyze(false));
-$("inst").addEventListener("change", e => subscribeInstrument(e.target.value));
-$("provider").addEventListener("change", () => {
-  $("customBox").style.display = $("provider").value === "custom" ? "block" : "none";
-  fillModels();
-  localStorage.setItem("chartAgentProvider", $("provider").value);
-  localStorage.setItem("chartAgentModel", $("model").value);
-  toast("Settings saved in this browser");
-});
-["model", "apiKey", "customUrl", "customKey", "customModel"].forEach(id => {
-  $(id).addEventListener("change", () => {
-    localStorage.setItem("chartAgentProvider", $("provider").value);
-    localStorage.setItem("chartAgentModel", $("model").value);
-    localKeyPrefs();
-    toast("Settings saved in this browser");
-  });
-});
-function localKeyPrefs() {
-  const keep = {};
-  ["apiKey", "customUrl", "customKey", "customModel"].forEach(id => { if ($(id).value) keep[id] = $(id).value; });
-  localStorage.setItem("chartAgentKeys", JSON.stringify(keep));
-}

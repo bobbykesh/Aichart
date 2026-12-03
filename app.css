@@ -99,6 +99,16 @@
   .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
 
   /* props */
+  /* live readiness panel (no AI call) */
+  .gate-panel{margin-top:14px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .gate-head{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;margin-bottom:8px}
+  .gate-rows{display:flex;flex-direction:column;gap:6px}
+  .gate-row{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:baseline;font-size:12px}
+  .gate-k{color:var(--muted);font-weight:650}
+  .gate-v{font-weight:700}
+  .gate-v.up{color:var(--green2)} .gate-v.down{color:var(--red2)} .gate-v.flat{color:var(--amber2)}
+  .gate-sub{grid-column:2;font-size:11px;color:var(--muted2);font-weight:500;line-height:1.45}
+  @media (max-width:700px){ .gate-row{grid-template-columns:1fr} .gate-sub{grid-column:1} }
   .props{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
   .props div{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:8px 10px;overflow:hidden}
   .props .l{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;font-weight:700}

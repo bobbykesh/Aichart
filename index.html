@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chart Agent — Forex Scalping Signals</title>
+<title>Chart Agent — Real-Market Signals</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <div class="brand-mark">📈</div>
     <div>
       <div class="brand-name">Chart Agent</div>
-      <div class="brand-sub">Forex scalping signals</div>
+      <div class="brand-sub">Real-market signals</div>
     </div>
   </div>
 
@@ -27,19 +27,19 @@
     <h4>System status</h4>
     <div class="status-row"><span class="dot on" id="dotServer"></span> AI engine <span class="st-sub" id="stServer">Ready</span></div>
     <div class="status-row"><span class="dot on" id="dotDeriv"></span> Live prices <span class="st-sub" id="stDeriv">Connected</span></div>
-    <div class="status-row"><span class="dot on"></span> Market focus <span class="st-sub" id="stClass">Forex only</span></div>
+    <div class="status-row"><span class="dot on"></span> Market focus <span class="st-sub" id="stClass">Real markets</span></div>
   </div>
-  <div class="side-foot">Live forex feed · M5 slope · M1 signal</div>
+  <div class="side-foot">Live markets feed · M5 slope · M1 signal</div>
 </aside>
 
 <!-- ================= MAIN ================= -->
 <div class="main">
   <header class="topbar">
-    <div class="tb-title">Chart Agent <span>— forex scalping signals</span></div>
+    <div class="tb-title">Chart Agent <span>— real-market signals</span></div>
     <div class="tb-spacer"></div>
     <span class="chip"><span class="dot on"></span> AI <b>Ready</b></span>
     <span class="chip"><span class="dot on"></span> Prices <b>Live</b></span>
-    <span class="chip" id="classChip">Forex only</span>
+    <span class="chip" id="classChip">Real markets</span>
     <button class="btn btn-sm" id="topSettingsBtn">⚙️ Settings</button>
   </header>
 
@@ -62,12 +62,12 @@
               <h2>📈 Live market</h2>
               <span class="live-pill"><span class="dot on"></span> Live</span>
               <span class="sp"></span>
-              <span class="hint" style="margin:0" id="derivStatus">Waiting for forex feed</span>
+              <span class="hint" style="margin:0" id="derivStatus">Waiting for live feed</span>
             </div>
 
             <div class="picker-row">
               <div>
-                <label for="inst">Forex pair</label>
+                <label for="inst">Market</label>
                 <select id="inst"></select>
               </div>
               <div>
@@ -79,7 +79,7 @@
             <div class="price-hero">
               <div>
                 <div class="ph-sym" id="phSym">EURUSD</div>
-                <div class="ph-name" id="phName">Forex pair</div>
+                <div class="ph-name" id="phName">Live market</div>
                 <div class="ph-price up" id="lastPrice">—</div>
               </div>
               <div class="ph-meta">
@@ -101,6 +101,13 @@
             <div class="chart-actions">
               <button class="btn" id="refreshChart">↻ Refresh</button>
             </div>
+
+            <div class="gate-panel" id="gatePanel" aria-live="polite">
+              <div class="gate-head">Readiness · updated live, costs no quota</div>
+              <div class="gate-rows" id="gateRows">
+                <div class="gate-row"><span class="gate-k">Waiting</span><span class="gate-v">for live candles…</span></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -111,7 +118,7 @@
             <div class="card-head"><h2>🎯 Analysis setup</h2></div>
             <div class="picker-row">
               <div>
-                <label for="symbol">Selected pair</label>
+                <label for="symbol">Selected market</label>
                 <input type="text" id="symbol" value="—" readonly title="Follows the market you pick on the left">
               </div>
               <div>
@@ -129,12 +136,12 @@
             </div>
             <div class="field" style="margin-top:12px">
               <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
-              <textarea id="notes" placeholder="Optional context for the forex setup…"></textarea>
+              <textarea id="notes" placeholder="Optional context for this setup…"></textarea>
             </div>
             <button class="btn btn-primary btn-analyze" id="go">Check now</button>
-            <div class="auto-status" id="autoStatus" role="status">Auto-checks will start when M1 data is ready.</div>
+            <div class="auto-status" id="autoStatus" role="status">Manual checks only — press Check now when you want a signal.</div>
             <div class="signal-preview" id="signalPreview"><div class="signal-preview-label">LATEST SIGNAL</div><div class="signal-preview-call" id="signalPreviewCall">WAITING</div><div class="signal-preview-reason" id="signalPreviewReason">The model will assess each new M1 candle.</div><div class="signal-preview-bracket" id="signalPreviewBracket" aria-live="polite"></div></div>
-            <div class="hint" id="analyzeHint">Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens.</div>
+            <div class="hint" id="analyzeHint">Nothing is sent to the AI until you press Check now. The readiness panel above updates live and costs no quota.</div>
           </div>
         </div>
 
@@ -147,7 +154,7 @@
         <div class="card" id="result">
           <div class="placeholder" id="placeholder">
             <span class="ph-ico">📊</span>
-            Your latest forex signal and confluence feedback will appear here.<br>
+            Your latest signal and confluence feedback will appear here.<br>
             Automatic checks run on each new M1 candle while this page is open.
           </div>
         </div>
@@ -217,6 +224,7 @@
 <script src="/app2.js"></script>
 <script src="/app3.js"></script>
 <script src="/app4.js"></script>
+<script src="/app5.js"></script>
 
 </body>
 </html>
