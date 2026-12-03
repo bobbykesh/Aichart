@@ -1,0 +1,2444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chart Agent — Chart → Trade Plan</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#12161f; --panel2:#171c28; --panel3:#0e1219;
+    --border:#232a3a; --border2:#2e3750;
+    --text:#e6e9f0; --muted:#8b93a7; --muted2:#6b7385;
+    --accent:#4f8cff; --accent2:#7aa8ff;
+    --green:#22c55e; --green2:#4ade80;
+    --red:#ef4444; --red2:#f87171;
+    --amber:#f59e0b; --amber2:#fbbf24;
+    --sky:#38bdf8; --sky2:#7dd3fc;
+    --purple:#a78bfa;
+    --radius:14px; --radius-sm:9px;
+    --shadow:0 8px 28px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;min-height:100vh;overflow:hidden}
+  button{font-family:inherit}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:#2a3247;border-radius:99px}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ============ SIDEBAR ============ */
+  .sidebar{width:228px;flex:0 0 228px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:16px 12px;gap:4px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;border-bottom:1px solid var(--border);margin-bottom:12px}
+  .brand-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#4f8cff,#2563eb);display:flex;align-items:center;justify-content:center;font-size:18px;flex:0 0 36px}
+  .brand-name{font-size:15px;font-weight:750;letter-spacing:-.01em;line-height:1.1}
+  .brand-sub{font-size:11px;color:var(--muted);font-weight:500}
+  .nav-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted2);padding:8px 10px 6px;font-weight:700}
+  .nav-btn{display:flex;align-items:center;gap:10px;width:100%;background:none;border:1px solid transparent;color:var(--muted);font-size:13.5px;font-weight:600;padding:10px 12px;border-radius:10px;cursor:pointer;text-align:left;transition:.15s}
+  .nav-btn:hover{color:var(--text);background:var(--panel2)}
+  .nav-btn.on{color:var(--text);background:rgba(79,140,255,.12);border-color:rgba(79,140,255,.35)}
+  .nav-btn .ico{font-size:16px;width:20px;text-align:center;flex:0 0 20px}
+  .nav-btn .badge-n{margin-left:auto;background:var(--accent);color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:99px;display:none}
+  .nav-btn .badge-n.show{display:inline-block}
+  .side-status{margin-top:auto;background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px}
+  .side-status h4{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:9px}
+  .status-row{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;padding:4px 0}
+  .dot{width:8px;height:8px;border-radius:50%;background:#555;flex:0 0 8px}
+  .dot.on{background:var(--green);box-shadow:0 0 8px rgba(34,197,94,.8)}
+  .dot.warn{background:var(--amber)}
+  .status-row .st-sub{margin-left:auto;font-size:11px;color:var(--muted);font-weight:500}
+  .side-foot{font-size:11px;color:var(--muted2);padding:10px 8px 2px;line-height:1.5}
+
+  /* ============ MAIN ============ */
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh}
+  .topbar{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap}
+  .topbar .tb-title{font-size:15px;font-weight:750}
+  .topbar .tb-title span{color:var(--accent)}
+  .tb-spacer{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:600;padding:6px 11px;border-radius:99px;background:var(--panel2);border:1px solid var(--border);color:var(--muted)}
+  .chip b{color:var(--text);font-weight:700}
+  .chip .dot{width:7px;height:7px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;font-size:13px;font-weight:650;cursor:pointer;border:1px solid var(--border);background:var(--panel2);color:var(--text);padding:9px 14px;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:var(--accent)}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn-primary:hover:not(:disabled){filter:brightness(1.12);border-color:var(--accent)}
+  .btn-ghost{background:transparent}
+  .btn-sm{padding:7px 11px;font-size:12.5px}
+
+  .content{flex:1;min-height:0;overflow-y:auto;padding:18px 20px 24px}
+  .pane{display:none;max-width:1380px;margin:0 auto}
+  .pane.on{display:block}
+
+  /* ============ CHART VIEW GRID ============ */
+  .chart-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:16px;align-items:start}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px;min-width:0}
+  .card + .card{margin-top:16px}
+  .card-head{display:flex;align-items:center;gap:10px;margin-bottom:13px;flex-wrap:wrap}
+  .card-head h2{font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:750}
+  .card-head .sp{flex:1}
+  .live-pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--green2);background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.4);padding:4px 9px;border-radius:99px;text-transform:uppercase}
+  .live-pill .dot{width:6px;height:6px;animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  /* market picker */
+  .picker-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  label{display:block;font-size:11.5px;font-weight:650;color:var(--muted);margin:0 0 6px;text-transform:uppercase;letter-spacing:.05em}
+  select,input[type=text],input[type=password],textarea{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:10px 11px;font-size:13.5px;outline:none;font-family:inherit}
+  select:focus,input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,140,255,.15)}
+  textarea{resize:vertical;min-height:58px;line-height:1.5}
+  .seg{display:flex;background:var(--panel3);border:1px solid var(--border);border-radius:9px;padding:3px;gap:2px}
+  .seg button{flex:1;background:none;border:0;color:var(--muted);font-size:12.5px;font-weight:700;padding:7px 4px;border-radius:7px;cursor:pointer;transition:.13s}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:var(--accent);color:#fff}
+  .seg.seg-sm button{padding:6px 4px;font-size:12px}
+
+  /* price hero */
+  .price-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:14px;padding:14px 16px;background:var(--panel3);border:1px solid var(--border);border-radius:12px;flex-wrap:wrap}
+  .price-hero .ph-sym{font-size:12px;color:var(--muted);font-weight:650;text-transform:uppercase;letter-spacing:.06em}
+  .price-hero .ph-name{font-size:14px;font-weight:700;margin-top:2px}
+  .price-hero .ph-price{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+  .price-hero .ph-price.up{color:var(--green2)} .price-hero .ph-price.down{color:var(--red2)}
+  .price-hero .ph-meta{text-align:right;font-size:12px;color:var(--muted);line-height:1.6}
+  .price-hero .ph-dir{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
+
+  /* props */
+  .props{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+  .props div{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:8px 10px;overflow:hidden}
+  .props .l{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px;font-weight:700}
+  .props .v{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+
+  /* chart */
+  .chart-wrap{position:relative;margin-top:12px}
+  canvas#liveChart{width:100%;height:340px;display:block;border-radius:12px;background:#0e1219;border:1px solid var(--border)}
+  .chart-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;color:var(--muted)}
+  .chart-legend span{display:inline-flex;align-items:center;gap:6px}
+  .lg-swatch{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .chart-actions{display:flex;gap:10px;margin-top:13px}
+  .chart-actions .btn{flex:1;padding:12px}
+  .hint{font-size:12px;color:var(--muted);line-height:1.55;margin-top:10px}
+  .hint b{color:#c3c9d8}
+
+  /* dropzone */
+  .drop{border:2px dashed var(--border2);border-radius:12px;padding:22px 14px;text-align:center;cursor:pointer;color:var(--muted);font-size:13.5px;transition:.15s;background:var(--panel2);line-height:1.6}
+  .drop:hover,.drop.over{border-color:var(--accent);color:var(--text);background:rgba(79,140,255,.06)}
+  .drop .drop-ico{font-size:30px;display:block;margin-bottom:8px}
+  .drop img{max-width:100%;max-height:220px;border-radius:9px;display:none;margin:10px auto 0;border:1px solid var(--border)}
+  .drop img.show{display:block}
+  .drop .drop-clear{display:none;margin-top:10px}
+  .drop.has-img .drop-clear{display:inline-flex}
+
+  .btn-analyze{width:100%;margin-top:14px;padding:14px;font-size:15px;border-radius:11px}
+  .btn-analyze:disabled{opacity:.45;cursor:not-allowed}
+  .btn-analyze:not(:disabled):hover{filter:brightness(1.12)}
+
+  /* ============ REPORT ============ */
+  .report-wrap{max-width:920px;margin:0 auto;min-width:0}
+  .verdict{display:flex;flex-direction:column;align-items:flex-start;gap:11px;padding:16px 20px;border-radius:14px;border:1px solid var(--border);background:var(--panel2);margin-bottom:14px;min-width:0;overflow:hidden}
+  .verdict .vmain{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+  .verdict .vtxt{font-size:30px;font-weight:850;letter-spacing:.04em;line-height:1}
+  .verdict.v-long{border-color:rgba(34,197,94,.55);background:linear-gradient(135deg,rgba(34,197,94,.14),rgba(34,197,94,.04))}
+  .verdict.v-long .vtxt{color:var(--green2)}
+  .verdict.v-short{border-color:rgba(239,68,68,.55);background:linear-gradient(135deg,rgba(239,68,68,.14),rgba(239,68,68,.04))}
+  .verdict.v-short .vtxt{color:var(--red2)}
+  .verdict.v-none{border-color:#3a4356;background:#141a25}
+  .verdict.v-none .vtxt{color:#a5b0c5}
+  .verdict .conv{font-size:12px;font-weight:700;color:var(--muted);border:1px solid var(--border);padding:5px 11px;border-radius:99px;background:var(--panel)}
+  .verdict .vmeta{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+  .verdict .vpill{font-size:12.5px;font-weight:750;letter-spacing:.02em;color:#d5dae6;background:rgba(255,255,255,.05);border:1px solid var(--border2);padding:5px 11px;border-radius:8px;font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .verdict .vpill.vmode{color:#9dbdf7;border-color:rgba(79,140,255,.4);background:rgba(79,140,255,.1)}
+  .verdict.v-long .vpill{border-color:rgba(34,197,94,.35)} .verdict.v-short .vpill{border-color:rgba(239,68,68,.35)}
+  .struct-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;letter-spacing:.05em;padding:5px 11px;border-radius:99px;text-transform:uppercase}
+  .struct-up{background:rgba(34,197,94,.15);color:var(--green2);border:1px solid rgba(34,197,94,.4)}
+  .struct-down{background:rgba(239,68,68,.15);color:var(--red2);border:1px solid rgba(239,68,68,.4)}
+  .struct-range{background:rgba(139,147,167,.15);color:#a5b0c5;border:1px solid #3a4356}
+
+  .swings-head{display:flex;align-items:center;gap:10px;margin:4px 0 10px;flex-wrap:wrap}
+  .swings-head h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:750}
+  .swings{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+  .sw{font-size:12px;padding:6px 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--border);color:#c3c9d8;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:5px}
+  .sw b{font-weight:800}
+  .sw.sw-h{border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.07)}
+  .sw.sw-h b{color:var(--amber2)}
+  .sw.sw-l{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.07)}
+  .sw.sw-l b{color:var(--sky2)}
+  .sw .sw-when{color:var(--muted);font-size:11px}
+  .sw .sw-src{font-size:9.5px;font-weight:800;letter-spacing:.05em;color:var(--green2);text-transform:uppercase}
+  .sw .sw-src.model{color:var(--muted)}
+
+  .ticket{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:12px;min-width:0}
+  .ticket .tk{background:var(--panel2);padding:11px 13px;min-width:0}
+  .ticket .tk .tl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:750;margin-bottom:4px}
+  .ticket .tk .tv{font-size:15px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.4;overflow-wrap:anywhere}
+  .ticket .tk.span2{grid-column:span 2} .ticket .tk.span3{grid-column:span 3}
+  .ticket .tk .tv.small{font-size:13px;font-weight:650;line-height:1.5}
+  .up{color:var(--green2)} .down{color:var(--red2)}
+  .whyline{font-size:14px;line-height:1.65;color:#dfe4ef;margin:8px 0}
+  .whyline b{color:#fff}
+  .noviable{border:1px solid #3a4356;background:#141a25;border-radius:12px;padding:16px 18px;margin-bottom:12px}
+  .noviable b{color:#e6e9f0;font-size:14px}
+  .noviable p{font-size:13.5px;color:#c3c9d8;margin-top:6px;line-height:1.6}
+  .noviable .watch b{color:var(--accent2)}
+  .flip{font-size:13px;color:#a5b0c5;border-left:3px solid #3a4356;padding:6px 0 6px 12px;margin:14px 0}
+  .flip b{color:#dfe4ef}
+
+  .report-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px;min-width:0}
+  .report-grid>div{min-width:0}
+  .report-grid h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:10px;font-weight:750}
+  table.levels{width:100%;border-collapse:collapse;font-size:13px}
+  table.levels{min-width:0}
+  table.levels th,table.levels td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--border);overflow-wrap:break-word}
+  table.levels th{color:var(--muted);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  table.levels td{font-variant-numeric:tabular-nums}
+  ul.cav{padding-left:18px;font-size:13px;color:#c3c9d8;line-height:1.7}
+  .placeholder{color:var(--muted);font-size:14px;text-align:center;padding:56px 20px;line-height:1.8}
+  .placeholder .ph-ico{font-size:38px;display:block;margin-bottom:12px}
+  .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .err{background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.4);color:#fca5a5;border-radius:11px;padding:14px 16px;font-size:13.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+  .reuse{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:rgba(79,140,255,.08);border:1px solid rgba(79,140,255,.35);color:#9dbdf7;border-radius:11px;padding:11px 14px;font-size:13px;margin-bottom:14px}
+  .reuse button{background:transparent;border:1px solid rgba(79,140,255,.5);color:#9dbdf7;border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer;font-weight:650}
+  .reuse button:hover{background:rgba(79,140,255,.14)}
+
+  /* ============ SETTINGS ============ */
+  .settings-wrap{max-width:640px;margin:0 auto}
+  .mode-msg{display:flex;align-items:center;gap:10px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.35);border-radius:11px;padding:12px 14px;font-size:13.5px;margin-bottom:14px;line-height:1.5}
+  .mode-msg.warn{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.4)}
+  details{border:1px solid var(--border);border-radius:11px;background:var(--panel2);padding:0;overflow:hidden}
+  details summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--muted);padding:13px 15px;user-select:none;list-style:none;display:flex;align-items:center;gap:8px}
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:"▾";margin-left:auto;font-size:14px}
+  details[open] summary::after{content:"▴"}
+  .details-body{padding:0 15px 15px;border-top:1px solid var(--border)}
+  .field{margin-top:12px}
+  .field .hint{margin-top:6px}
+
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--border2);color:var(--text);padding:11px 18px;border-radius:10px;font-size:13.5px;display:none;z-index:99;box-shadow:var(--shadow);max-width:92%}
+  .toast.show{display:block}
+
+  /* mobile tabs (hidden on desktop) */
+  .mobile-tabs{display:none}
+
+  @media (max-width:1080px){
+    .chart-grid{grid-template-columns:1fr}
+    .report-grid{grid-template-columns:1fr}
+    canvas#liveChart{height:280px}
+  }
+  @media (max-width:620px){
+    /* phones: history rows become stacked lines, and the distance column steps aside so notes stay readable */
+    #histCard table.levels tr{display:block;border-bottom:1px solid var(--border);padding:8px 0}
+    #histCard table.levels tr:first-child{display:none}
+    #histCard table.levels td{display:block;width:auto;border:0;padding:1px 0;font-size:12.5px}
+    #histCard table.levels td:nth-child(1){color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+    #histCard table.levels td:nth-child(2){margin-top:2px}
+    #histCard table.levels tr:last-child{border-bottom:0}
+    .report-grid table.levels th:nth-child(3),.report-grid table.levels td:nth-child(3){display:none}
+  }
+  @media (max-width:760px){
+    .ticket{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .ticket .tk.span3{grid-column:span 2}
+    .ticket .tk.hz{grid-column:span 2}
+    .verdict .vpill{white-space:normal}
+  }
+  @media (max-width:860px){
+    body{flex-direction:column;overflow:auto}
+    .sidebar{display:none}
+    .main{height:auto;min-height:100vh}
+    .content{overflow:visible}
+    .mobile-tabs{display:flex;gap:4px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10}
+    .mobile-tabs button{flex:1;background:var(--panel2);border:1px solid var(--border);color:var(--muted);font-size:13px;font-weight:700;padding:10px;border-radius:9px;cursor:pointer}
+    .mobile-tabs button.on{background:rgba(79,140,255,.14);color:var(--text);border-color:rgba(79,140,255,.45)}
+    .topbar{padding:10px 14px}
+    .content{padding:14px}
+    .picker-row{grid-template-columns:1fr}
+    .props{grid-template-columns:1fr 1fr}
+    .price-hero .ph-price{font-size:28px}
+    canvas#liveChart{height:240px}
+    .chart-actions{flex-direction:column}
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= SIDEBAR (desktop nav) ================= -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">📈</div>
+    <div>
+      <div class="brand-name">Chart Agent</div>
+      <div class="brand-sub">Chart → Trade Plan</div>
+    </div>
+  </div>
+
+  <div class="nav-label">Workspace</div>
+  <button class="nav-btn on" data-tab="chart"><span class="ico">📈</span> Chart <span class="badge-n" id="navBadgeChart">●</span></button>
+  <button class="nav-btn" data-tab="report"><span class="ico">📊</span> Report <span class="badge-n" id="navBadgeReport">1</span></button>
+  <button class="nav-btn" data-tab="settings"><span class="ico">⚙️</span> Settings</button>
+
+  <div class="side-status">
+    <h4>System status</h4>
+    <div class="status-row"><span class="dot on" id="dotServer"></span> AI engine <span class="st-sub" id="stServer">Ready</span></div>
+    <div class="status-row"><span class="dot on" id="dotDeriv"></span> Live prices <span class="st-sub" id="stDeriv">Connected</span></div>
+    <div class="status-row"><span class="dot on"></span> Market class <span class="st-sub" id="stClass">Synthetic</span></div>
+  </div>
+  <div class="side-foot">Deriv live feed · Pure price action · Slope trend detection</div>
+</aside>
+
+<!-- ================= MAIN ================= -->
+<div class="main">
+  <header class="topbar">
+    <div class="tb-title">Chart Agent <span>— chart → trade plan</span></div>
+    <div class="tb-spacer"></div>
+    <span class="chip"><span class="dot on"></span> AI <b>Ready</b></span>
+    <span class="chip"><span class="dot on"></span> Prices <b>Live</b></span>
+    <span class="chip" id="classChip">Synthetic</span>
+    <button class="btn btn-sm" id="topSettingsBtn">⚙️ Settings</button>
+  </header>
+
+  <nav class="mobile-tabs">
+    <button class="on" data-tab="chart">📈 Chart</button>
+    <button data-tab="report">📊 Report</button>
+    <button data-tab="settings">⚙️ Settings</button>
+  </nav>
+
+  <div class="content">
+
+    <!-- ========== CHART PANE ========== -->
+    <section class="pane on" id="pane-chart">
+      <div class="chart-grid">
+
+        <!-- LEFT: LIVE MARKET -->
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2>📈 Live market</h2>
+              <span class="live-pill"><span class="dot on"></span> Live</span>
+              <span class="sp"></span>
+              <span class="hint" style="margin:0" id="derivStatus">Deriv feed connected</span>
+            </div>
+
+            <div class="picker-row">
+              <div>
+                <label for="inst">Market</label>
+                <select id="inst"></select>
+              </div>
+              <div>
+                <label>Panels sent to the model</label>
+                <div class="hint" id="panelPlan" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+              </div>
+            </div>
+
+            <div class="price-hero">
+              <div>
+                <div class="ph-sym" id="phSym">R_100</div>
+                <div class="ph-name" id="phName">Volatility 100 Index</div>
+                <div class="ph-price up" id="lastPrice">380.97</div>
+              </div>
+              <div class="ph-meta">
+                <div id="tickTime">17:49:20 UTC</div>
+                <div class="ph-dir up" id="tickDir">▲ Up</div>
+                <div id="tickChange">+0.42%</div>
+              </div>
+            </div>
+
+            <div class="props" id="props"></div>
+
+            <div class="chart-wrap">
+              <canvas id="liveChart" width="900" height="340"></canvas>
+            </div>
+            <div class="chart-legend">
+              <span style="margin-left:auto" id="structHint">Trend: <b style="color:#4ade80">UP</b></span>
+            </div>
+
+            <div class="chart-actions">
+              <button class="btn" id="refreshChart">↻ Refresh</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: UPLOAD + ANALYZE -->
+        <div>
+
+          <div class="card">
+            <div class="card-head"><h2>🎯 Analysis setup</h2></div>
+            <div class="picker-row">
+              <div>
+                <label for="symbol">Market</label>
+                <input type="text" id="symbol" value="—" readonly title="Follows the market you pick on the left">
+              </div>
+              <div>
+                <label>Mode</label>
+                <div class="hint" id="modeNameText" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+              </div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label>Setup mode</label>
+              <div class="seg" id="modeSeg">
+                <button data-mode="scalping" title="M15 context · M5 entry">Scalping</button>
+                <button data-mode="intraday" class="on" title="H1 bias · M15 entry">Intraday</button>
+                <button data-mode="position" title="D1 trend · H1 level · M15 timing">Position</button>
+              </div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
+              <textarea id="notes" placeholder="Anything the analysis should consider…"></textarea>
+            </div>
+            <button class="btn btn-primary btn-analyze" id="go">Analyze chart 🧠</button>
+            <div class="hint" id="analyzeHint">Live chart is ready — tap <b>Analyze</b> to generate a trade plan.</div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========== REPORT PANE ========== -->
+    <section class="pane" id="pane-report">
+      <div class="report-wrap">
+        <div class="card" id="result">
+          <div class="placeholder" id="placeholder">
+            <span class="ph-ico">📊</span>
+            Your analysis will appear here.<br>
+            Pick a market and a setup mode, then tap <b>Analyze</b>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== SETTINGS PANE ========== -->
+    <section class="pane" id="pane-settings">
+      <div class="settings-wrap">
+        <div class="card">
+          <div class="card-head"><h2>⚙️ Settings</h2></div>
+          <div class="mode-msg" id="modeMsg">✅ <span><b>Everything's ready</b> — add a chart and tap <b>Analyze</b>.</span></div>
+
+          <details open>
+            <summary>⚙️ Advanced — AI engine</summary>
+            <div class="details-body">
+              <div class="picker-row">
+                <div class="field">
+                  <label for="model">AI model</label>
+                  <select id="model">
+                    <option value="gemma-4-31b" selected>Gemma 4 31B (default)</option>
+                    <option value="gemma-4-26b">Gemma 4 26B (lighter)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="provider">Provider</label>
+                  <select id="provider">
+                    <option value="gemini" selected>Google Gemini</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="custom">Own model</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="apiKey">Private key <span style="text-transform:none;font-weight:500">(saved in this browser only)</span></label>
+                <input type="password" id="apiKey" placeholder="Optional — only if the server has none" autocomplete="off">
+              </div>
+              <div id="customBox" style="display:none">
+                <div class="field">
+                  <label for="customUrl">Model address (OpenAI-compatible)</label>
+                  <input type="text" id="customUrl" placeholder="https://…/v1">
+                </div>
+                <div class="field">
+                  <label for="customKey">Model access key</label>
+                  <input type="password" id="customKey" placeholder="Optional" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="customModel">Model name on that address</label>
+                  <input type="text" id="customModel" placeholder="e.g. Qwen2.5-VL-7B-Instruct">
+                </div>
+              </div>
+              <div class="hint">Your choices are saved in this browser.</div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// Pure structure & knife-guard engine (STRUCTURE-ENGINE-SPEC.md)
+// Shared between browser (inlined by build.py) and Node tests.
+
+const CONST = {
+  PIVOT_K: 3,              // bars each side of a pivot; confirmed after k closed bars
+  AVG_RANGE_N: 20,         // median true range window
+  BODY_MED_N: 10,          // median body window, excludes the judged bar
+  SWING_MIN_RANGE: 1.5,    // leg to previous opposite swing must be >= 1.5 x avgRange
+  EQ_TOL: 0.10,            // equal-level tolerance, x avgRange
+  BREAK_BUF_RANGE: 0.10,   // close must clear a level by max(spread, 0.10 x avgRange)
+  PULLBACK_MIN: 1.0,       // pullback depth, x avgRange, before phase is "pullback"
+  BODY_LED_PCT: 0.50,      // body >= 50% of range
+  OUTER_THIRD: 1 / 3,      // close in outer third of range
+  KNIFE_RATIO: 1.4,        // obvious counter candle: body >= 1.4 x median body(10)
+  KNIFE_LOOKBACK: 5,       // closed bars scanned for an obvious counter candle
+  PERSIST_BARS: 3,         // net-move check window
+  PERSIST_RANGE: 1.5,      // net move against D >= 1.5 x avgRange vetoes
+  FRESH_BARS: 2,           // a confirming bar must be among the last 2 closed bars
+  EXPIRY_BARS: { scalping: 6, intraday: 4, position: 4 }, // timing bars; position uses H1 bars
+  MIN_RR: { scalping: 1.5, intraday: 2.0, position: 3.0 }, // minimum R:R to TP1 by style
+  MIN_SWINGS_PER_TYPE: 2,
+};
+
+function median(arr) {
+  if (!arr || !arr.length) return null;
+  const s = arr.slice().sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+function computeTR(bars) {
+  const tr = new Array(bars.length);
+  for (let i = 0; i < bars.length; i++) {
+    const h = bars[i].high, l = bars[i].low;
+    if (i === 0) {
+      tr[i] = h - l;
+    } else {
+      const pc = bars[i - 1].close;
+      tr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    }
+  }
+  return tr;
+}
+
+function avgRangeAt(tr, i) {
+  const start = Math.max(0, i - CONST.AVG_RANGE_N);
+  const win = tr.slice(start, i);
+  if (win.length < 10) return null;
+  return median(win);
+}
+
+function bodyMedAt(bars, i) {
+  const start = Math.max(0, i - CONST.BODY_MED_N);
+  const win = [];
+  for (let j = start; j < i; j++) {
+    win.push(Math.abs(bars[j].close - bars[j].open));
+  }
+  if (!win.length) return null;
+  return median(win);
+}
+
+function bufAt(tr, i, spread) {
+  const a = avgRangeAt(tr, i);
+  const sp = spread || 0;
+  return a == null ? sp : Math.max(sp, CONST.BREAK_BUF_RANGE * a);
+}
+
+function candleStats(bar, bMed) {
+  const range = bar.high - bar.low;
+  if (range <= 0) return { flat: true, dir: 'doji', bodyPct: 0, closePos: 0.5, bodyRatio: 0, range: 0, body: 0 };
+  const body = Math.abs(bar.close - bar.open);
+  const dir = bar.close > bar.open ? 'bull' : bar.close < bar.open ? 'bear' : 'doji';
+  const bodyPct = body / range;
+  const closePos = (bar.close - bar.low) / range;
+  const bodyRatio = bMed && bMed > 0 ? body / bMed : 0;
+  return { flat: false, dir, bodyPct, closePos, bodyRatio, range, body };
+}
+
+function bodyLed(bar, bMed, side) {
+  const s = candleStats(bar, bMed);
+  if (s.flat) return false;
+  if (side === 'bull') return s.dir === 'bull' && s.bodyPct >= CONST.BODY_LED_PCT && s.closePos >= 1 - CONST.OUTER_THIRD;
+  if (side === 'bear') return s.dir === 'bear' && s.bodyPct >= CONST.BODY_LED_PCT && s.closePos <= CONST.OUTER_THIRD;
+  return false;
+}
+
+function obviousCandle(bar, bMed, side) {
+  if (!bodyLed(bar, bMed, side)) return false;
+  const s = candleStats(bar, bMed);
+  return s.bodyRatio >= CONST.KNIFE_RATIO;
+}
+
+function rawPivots(bars, k = CONST.PIVOT_K) {
+  const out = [];
+  const n = bars.length;
+  for (let i = k; i <= n - 1 - k; i++) {
+    let isH = true, isL = true;
+    for (let j = i - k; j < i; j++) {
+      if (bars[i].high <= bars[j].high) isH = false;
+      if (bars[i].low >= bars[j].low) isL = false;
+    }
+    for (let j = i + 1; j <= i + k; j++) {
+      if (bars[i].high < bars[j].high) isH = false;
+      if (bars[i].low > bars[j].low) isL = false;
+    }
+    if (isH && isL) {
+      if (bars[i].close >= bars[i].open) {
+        out.push({ type: 'L', price: bars[i].low, i, epoch: bars[i].epoch });
+        out.push({ type: 'H', price: bars[i].high, i, epoch: bars[i].epoch });
+      } else {
+        out.push({ type: 'H', price: bars[i].high, i, epoch: bars[i].epoch });
+        out.push({ type: 'L', price: bars[i].low, i, epoch: bars[i].epoch });
+      }
+    } else if (isH) {
+      out.push({ type: 'H', price: bars[i].high, i, epoch: bars[i].epoch });
+    } else if (isL) {
+      out.push({ type: 'L', price: bars[i].low, i, epoch: bars[i].epoch });
+    }
+  }
+  return out;
+}
+
+function buildSwings(pivots, tr) {
+  const S = [];
+  for (const p of pivots) {
+    const a = avgRangeAt(tr, p.i);
+    if (a == null) continue;
+    const last = S[S.length - 1];
+    if (!last) {
+      S.push({ ...p, sealed: false });
+      continue;
+    }
+    if (p.type === last.type) {
+      const moreExt = p.type === 'H' ? p.price > last.price : p.price < last.price;
+      if (moreExt) S[S.length - 1] = { ...p, sealed: false };
+      continue;
+    }
+    if (Math.abs(p.price - last.price) >= CONST.SWING_MIN_RANGE * a) {
+      last.sealed = true;
+      S.push({ ...p, sealed: false });
+    }
+  }
+  return S;
+}
+
+// Compare each swing with the previous swing of the same type. Swings are only
+// ever used as price anchors for levels, stops and the trigger - direction is
+// decided by the slope trend alone - so no structure is named here.
+// rel is "first" (nothing to compare with), "eq" (within EQ_TOL of the
+// reference), "higher" or "lower".
+function classifySwings(S, tr) {
+  for (let idx = 0; idx < S.length; idx++) {
+    const s = S[idx];
+    let prevIdx = -1;
+    for (let j = idx - 1; j >= 0; j--) {
+      if (S[j].type === s.type) { prevIdx = j; break; }
+    }
+    if (prevIdx < 0) {
+      s.rel = 'first';
+      continue;
+    }
+    // Contiguous equal-level chain extreme to prevent drift
+    let ref = S[prevIdx].price;
+    for (let j = prevIdx; j >= 0; j--) {
+      if (S[j].type !== s.type) continue;
+      ref = s.type === 'H' ? Math.max(ref, S[j].price) : Math.min(ref, S[j].price);
+      if (S[j].rel !== 'eq') break;
+    }
+    const a = avgRangeAt(tr, s.i) || 0;
+    const tol = CONST.EQ_TOL * a;
+    const d = s.price - ref;
+    s.rel = Math.abs(d) <= tol ? 'eq' : (d > 0 ? 'higher' : 'lower');
+  }
+  return S;
+}
+
+function levelStatus(level, afterIdx, side, bars, tr, spread) {
+  let status = 'holding';
+  let lost_at = null, lost_i = null;
+  let reclaimed_at = null, reclaimed_i = null;
+  let sweep_at = null;
+  for (let j = afterIdx + 1; j < bars.length; j++) {
+    const b = bufAt(tr, j, spread);
+    if (side === 'S') {
+      if (bars[j].close < level - b) {
+        status = 'lost';
+        lost_at = bars[j].epoch;
+        lost_i = j;
+      } else if (bars[j].low < level - b && bars[j].close >= level) {
+        sweep_at = bars[j].epoch;
+      }
+      if (status === 'lost' && bars[j].close > level + b) {
+        status = 'reclaimed';
+        reclaimed_at = bars[j].epoch;
+        reclaimed_i = j;
+      }
+    } else {
+      if (bars[j].close > level + b) {
+        status = 'lost';
+        lost_at = bars[j].epoch;
+        lost_i = j;
+      } else if (bars[j].high > level + b && bars[j].close <= level) {
+        sweep_at = bars[j].epoch;
+      }
+      if (status === 'lost' && bars[j].close < level - b) {
+        status = 'reclaimed';
+        reclaimed_at = bars[j].epoch;
+        reclaimed_i = j;
+      }
+    }
+  }
+  return { status, lost_at, lost_i, reclaimed_at, reclaimed_i, sweep_at };
+}
+
+function analyzePanel(tf, closedBars, formingBar, livePrice, spread) {
+  if (!closedBars || closedBars.length < 15) {
+    return {
+      tf, state: 'UNCLEAR', D: 'none', provisional: true, sequence: [],
+      governing: {}, flags: { price_beyond_unclosed: false, sweep_at: null },
+      avgRange: null, tr: [], swings: []
+    };
+  }
+  const tr = computeTR(closedBars);
+  const pivots = rawPivots(closedBars, CONST.PIVOT_K);
+  const swings = classifySwings(buildSwings(pivots, tr), tr);
+  const lastAvg = avgRangeAt(tr, closedBars.length - 1);
+
+  const highs = swings.filter(s => s.type === 'H');
+  const lows = swings.filter(s => s.type === 'L');
+  const nonEqH = highs.filter(s => s.rel !== 'eq' && s.rel !== 'first');
+  const nonEqL = lows.filter(s => s.rel !== 'eq' && s.rel !== 'first');
+
+  let bias = 'RANGE';
+  if (highs.length < CONST.MIN_SWINGS_PER_TYPE || lows.length < CONST.MIN_SWINGS_PER_TYPE || lastAvg == null) {
+    bias = 'UNCLEAR';
+  } else if (nonEqH.length && nonEqL.length) {
+    const hRel = nonEqH[nonEqH.length - 1].rel;
+    const lRel = nonEqL[nonEqL.length - 1].rel;
+    if (hRel === 'higher' && lRel === 'higher') bias = 'UP';
+    else if (hRel === 'lower' && lRel === 'lower') bias = 'DOWN';
+  }
+
+  let state = bias === 'UNCLEAR' ? 'UNCLEAR' : 'RANGE';
+  let D = 'none';
+  const governing = {};
+  let sweep_at = null;
+  let price_beyond_unclosed = false;
+  const lastClosed = closedBars[closedBars.length - 1];
+  const lastBuf = bufAt(tr, closedBars.length - 1, spread);
+  const checkPrice = livePrice != null ? livePrice : (formingBar ? formingBar.close : lastClosed.close);
+
+  if (bias === 'UP') {
+    const hStar = [...swings].reverse().find(s => s.type === 'H' && s.rel === 'higher') || highs[highs.length - 1];
+    const l0 = [...swings].reverse().find(s => s.type === 'L' && s.i < hStar.i);
+    const l1 = [...swings].reverse().find(s => s.type === 'L' && s.i > hStar.i) || null;
+    if (l0) {
+      const st0 = levelStatus(l0.price, l0.i, 'S', closedBars, tr, spread);
+      governing.H_star = hStar;
+      governing.L0 = { ...l0, ...st0 };
+      if (st0.sweep_at) sweep_at = st0.sweep_at;
+      if (l1) {
+        const st1 = levelStatus(l1.price, l1.i, 'S', closedBars, tr, spread);
+        governing.L1 = { ...l1, ...st1 };
+        if (st1.sweep_at) sweep_at = st1.sweep_at;
+        const confirmedBelowL0 = lows.some(s => s.i > l0.i && s.price < l0.price - lastBuf);
+        if (st0.status === 'lost' || confirmedBelowL0) {
+          state = 'BROKEN_UP';
+          D = 'none';
+        } else if (st1.status === 'lost') {
+          state = 'UP_WEAKENED';
+          D = 'up';
+          if (checkPrice < l0.price - lastBuf) price_beyond_unclosed = true;
+        } else {
+          state = 'UP_INTACT';
+          D = 'up';
+          if (checkPrice < l1.price - lastBuf) price_beyond_unclosed = true;
+        }
+      } else {
+        const confirmedBelowL0 = lows.some(s => s.i > l0.i && s.price < l0.price - lastBuf);
+        if (st0.status === 'lost' || confirmedBelowL0) {
+          state = 'BROKEN_UP';
+          D = 'none';
+        } else {
+          state = 'UP_INTACT';
+          D = 'up';
+          if (checkPrice < l0.price - lastBuf) price_beyond_unclosed = true;
+        }
+      }
+    }
+  } else if (bias === 'DOWN') {
+    const lStar = [...swings].reverse().find(s => s.type === 'L' && s.rel === 'lower') || lows[lows.length - 1];
+    const h0 = [...swings].reverse().find(s => s.type === 'H' && s.i < lStar.i);
+    const h1 = [...swings].reverse().find(s => s.type === 'H' && s.i > lStar.i) || null;
+    if (h0) {
+      const st0 = levelStatus(h0.price, h0.i, 'R', closedBars, tr, spread);
+      governing.L_star = lStar;
+      governing.H0 = { ...h0, ...st0 };
+      if (st0.sweep_at) sweep_at = st0.sweep_at;
+      if (h1) {
+        const st1 = levelStatus(h1.price, h1.i, 'R', closedBars, tr, spread);
+        governing.H1 = { ...h1, ...st1 };
+        if (st1.sweep_at) sweep_at = st1.sweep_at;
+        const confirmedAboveH0 = highs.some(s => s.i > h0.i && s.price > h0.price + lastBuf);
+        if (st0.status === 'lost' || confirmedAboveH0) {
+          state = 'BROKEN_DOWN';
+          D = 'none';
+        } else if (st1.status === 'lost') {
+          state = 'DOWN_WEAKENED';
+          D = 'down';
+          if (checkPrice > h0.price + lastBuf) price_beyond_unclosed = true;
+        } else {
+          state = 'DOWN_INTACT';
+          D = 'down';
+          if (checkPrice > h1.price + lastBuf) price_beyond_unclosed = true;
+        }
+      } else {
+        const confirmedAboveH0 = highs.some(s => s.i > h0.i && s.price > h0.price + lastBuf);
+        if (st0.status === 'lost' || confirmedAboveH0) {
+          state = 'BROKEN_DOWN';
+          D = 'none';
+        } else {
+          state = 'DOWN_INTACT';
+          D = 'down';
+          if (checkPrice > h0.price + lastBuf) price_beyond_unclosed = true;
+        }
+      }
+    }
+  }
+
+  return {
+    tf,
+    state,
+    D,
+    provisional: swings.length > 0 && !swings[swings.length - 1].sealed,
+    sequence: swings.slice(-6),
+    governing,
+    flags: { price_beyond_unclosed, sweep_at },
+    avgRange: lastAvg,
+    tr,
+    swings,
+    buf: lastBuf,
+  };
+}
+
+function knifeGuardAt(closedBars, formingBar, tr, i, D, spread, allowProvisional = true) {
+  if (D !== 'up' && D !== 'down') {
+    return { active: false, reasons: [], lift_level: null, lift_dir: null, provisional: false };
+  }
+  const against = D === 'up' ? 'bear' : 'bull';
+  const reasons = [];
+  const lifts = [];
+  const bMed = bodyMedAt(closedBars, i);
+  const lastBar = closedBars[i];
+
+  // A) last closed bar is a body-led close against D
+  if (bodyLed(lastBar, bMed, against)) {
+    reasons.push('last_bar');
+    lifts.push(D === 'up' ? lastBar.high : lastBar.low);
+  }
+
+  // B) any bar in last KNIFE_LOOKBACK closed bars is obvious(...) against D
+  const start = Math.max(0, i - CONST.KNIFE_LOOKBACK + 1);
+  for (let j = i; j >= start; j--) {
+    const bm = bodyMedAt(closedBars, j);
+    if (obviousCandle(closedBars[j], bm, against)) {
+      // contiguous run of against-direction closed bars containing j
+      let rStart = j, rEnd = j;
+      while (rStart > 0 && (D === 'up' ? closedBars[rStart - 1].close < closedBars[rStart - 1].open : closedBars[rStart - 1].close > closedBars[rStart - 1].open)) {
+        rStart--;
+      }
+      while (rEnd < i && (D === 'up' ? closedBars[rEnd + 1].close < closedBars[rEnd + 1].open : closedBars[rEnd + 1].close > closedBars[rEnd + 1].open)) {
+        rEnd++;
+      }
+      let runExtreme = D === 'up' ? -Infinity : Infinity;
+      for (let k = rStart; k <= rEnd; k++) {
+        runExtreme = D === 'up' ? Math.max(runExtreme, closedBars[k].high) : Math.min(runExtreme, closedBars[k].low);
+      }
+      // active unless a later closed bar after rEnd closed beyond runExtreme + buf
+      let cleared = false;
+      for (let k = rEnd + 1; k <= i; k++) {
+        const b = bufAt(tr, k, spread);
+        if (D === 'up' ? closedBars[k].close > runExtreme + b : closedBars[k].close < runExtreme - b) {
+          cleared = true;
+          break;
+        }
+      }
+      if (!cleared) {
+        if (!reasons.includes('obvious_counter')) reasons.push('obvious_counter');
+        lifts.push(runExtreme);
+      }
+    }
+  }
+
+  // C) persistence: net close-to-close move over PERSIST_BARS against D >= PERSIST_RANGE * avgRange
+  const a = avgRangeAt(tr, i);
+  if (a != null && i >= CONST.PERSIST_BARS) {
+    const net = closedBars[i].close - closedBars[i - CONST.PERSIST_BARS].close;
+    const againstMove = D === 'up' ? -net : net;
+    if (againstMove >= CONST.PERSIST_RANGE * a) {
+      reasons.push('persistence');
+      let ext = D === 'up' ? -Infinity : Infinity;
+      for (let k = i - CONST.PERSIST_BARS + 1; k <= i; k++) {
+        ext = D === 'up' ? Math.max(ext, closedBars[k].high) : Math.min(ext, closedBars[k].low);
+      }
+      lifts.push(ext);
+    }
+  }
+
+  // D) provisional: forming bar is obvious(...) against D
+  let onlyD = false;
+  if (allowProvisional && formingBar) {
+    const bmForm = bodyMedAt(closedBars, i + 1);
+    if (obviousCandle(formingBar, bmForm, against)) {
+      if (reasons.length === 0) onlyD = true;
+      reasons.push('forming_counter_provisional');
+    }
+  }
+
+  const lift_level = lifts.length
+    ? (D === 'up' ? Math.max(...lifts) : Math.min(...lifts))
+    : null;
+  const lift_dir = lift_level != null ? (D === 'up' ? 'above' : 'below') : null;
+
+  return {
+    active: reasons.length > 0,
+    reasons,
+    lift_level,
+    lift_dir,
+    provisional: onlyD,
+  };
+}
+
+function computeSlopeTrend(closedBars, lookback = 20) {
+  if (!closedBars || closedBars.length < 5) return { D: 'none', label: 'FLAT', netAtr: 0, slope: 0, atr: 0 };
+  const slice = closedBars.slice(-lookback);
+  const n = slice.length;
+  let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
+  for (let i = 0; i < n; i++) {
+    const y = Number(slice[i].close);
+    sumX += i;
+    sumY += y;
+    sumXY += i * y;
+    sumXX += i * i;
+  }
+  const denom = n * sumXX - sumX * sumX;
+  const slope = denom === 0 ? 0 : (n * sumXY - sumX * sumY) / denom;
+  const tr = computeTR(slice);
+  const avgTr = tr.reduce((a, b) => a + b, 0) / Math.max(1, tr.length);
+  const netAtr = avgTr > 0 ? (slope * (n - 1)) / avgTr : 0;
+  const extra = { netAtr: +netAtr.toFixed(2), slope: +slope.toFixed(4), atr: +avgTr.toFixed(4) };
+  if (netAtr >= 1.0) return { D: 'up', label: 'UP', ...extra };
+  if (netAtr <= -1.0) return { D: 'down', label: 'DOWN', ...extra };
+  return { D: 'none', label: 'FLAT', ...extra };
+}
+
+// The panel plan must be derived from MODE_PLAN so it can never drift from the
+// panels that are actually loaded and drawn. Keys are NUMERIC granularity
+// because barsByTf is keyed by granularity (300 = M5), not by label.
+function structurePlan(mode) {
+  const ps = (MODE_PLAN[mode] || MODE_PLAN.intraday).panels;
+  const pick = (role) => { const p = ps.find(x => x.role === role); return p ? p.tf : null; };
+  const htf = pick('HTF');
+  const ltf = pick('LTF');
+  const timing = pick('TIMING');
+  // The trigger fires on the timing panel when the mode has one (M5 for
+  // intraday, M15 for position); scalping has no timing panel, so its LTF
+  // panel (M1) carries the trigger.
+  return { htf, ltf, timing: timing != null ? timing : ltf, levelTf: ltf };
+}
+
+function analyzeStructure(barsByTf, mode, livePrice, spread = 0, allowProvisional = true) {
+  const plan = structurePlan(mode);
+
+  const panels = {};
+  for (const tf of [...new Set(Object.values(plan).filter(v => v != null))]) {
+    const raw = barsByTf[tf] || [];
+    const closed = raw.length > 1 ? raw.slice(0, -1) : raw;
+    const forming = raw.length > 1 ? raw[raw.length - 1] : null;
+    panels[tf] = analyzePanel(tf, closed, forming, livePrice, spread);
+  }
+
+  const htfPanel = panels[plan.htf];
+  const ltfPanel = panels[plan.ltf];
+  const rawHtf = barsByTf[plan.htf] || [];
+  const closedHtf = rawHtf.length > 1 ? rawHtf.slice(0, -1) : rawHtf;
+  const slopeInfo = computeSlopeTrend(closedHtf, 20);
+  const D = slopeInfo.D;
+
+  // The trigger and the knife guard run on the TIMING panel (M5 for intraday,
+  // M15 for position). Scalping has no separate timing panel, so it falls back
+  // to its LTF panel (M1).
+  const timingTf = plan.timing != null ? plan.timing : plan.ltf;
+  const timingPanel = panels[timingTf];
+  const rawLtf = barsByTf[timingTf] || [];
+  const closedLtf = rawLtf.length > 1 ? rawLtf.slice(0, -1) : rawLtf;
+  const formingLtf = rawLtf.length > 1 ? rawLtf[rawLtf.length - 1] : null;
+  const lastIdx = closedLtf.length - 1;
+
+  const guard = closedLtf.length >= 2
+    ? knifeGuardAt(closedLtf, formingLtf, timingPanel ? timingPanel.tr : [], lastIdx, D, spread, allowProvisional)
+    : { active: false, reasons: [], lift_level: null, lift_dir: null, provisional: false };
+
+  // Build 5-bar + forming display list
+  const candles = [];
+  const startDisp = Math.max(0, closedLtf.length - CONST.KNIFE_LOOKBACK);
+  for (let i = startDisp; i < closedLtf.length; i++) {
+    const bm = bodyMedAt(closedLtf, i);
+    candles.push({ ...closedLtf[i], forming: false, stats: candleStats(closedLtf[i], bm) });
+  }
+  if (formingLtf) {
+    const bm = bodyMedAt(closedLtf, closedLtf.length);
+    candles.push({ ...formingLtf, forming: true, stats: candleStats(formingLtf, bm) });
+  }
+
+  // Timing-panel phase & trigger episode
+  let phase = 'none';
+  let trigger = null;
+  let episode = null;
+  const expiryBars = CONST.EXPIRY_BARS[mode] || 4;
+
+  if (D !== 'none' && timingPanel && closedLtf.length >= 15 && timingPanel.avgRange != null) {
+    const isUp = D === 'up';
+    const ltfGov = timingPanel.governing || {};
+    const ltfIntact = isUp ? timingPanel.state === 'UP_INTACT' : timingPanel.state === 'DOWN_INTACT';
+    const ltfL1Lost = isUp
+      ? (ltfGov.L1 && ltfGov.L1.status === 'lost') || timingPanel.state === 'BROKEN_UP' || timingPanel.state === 'DOWN_INTACT' || timingPanel.state === 'DOWN_WEAKENED' || timingPanel.state === 'RANGE'
+      : (ltfGov.H1 && ltfGov.H1.status === 'lost') || timingPanel.state === 'BROKEN_DOWN' || timingPanel.state === 'UP_INTACT' || timingPanel.state === 'UP_WEAKENED' || timingPanel.state === 'RANGE';
+
+    const extremeSwing = isUp ? ltfGov.H_star : ltfGov.L_star;
+    let pullbackDepth = 0;
+    let cancelLevel = null;
+    if (extremeSwing) {
+      let ext = isUp ? Infinity : -Infinity;
+      for (let j = extremeSwing.i + 1; j < closedLtf.length; j++) {
+        ext = isUp ? Math.min(ext, closedLtf[j].low) : Math.max(ext, closedLtf[j].high);
+      }
+      if (isFinite(ext)) {
+        pullbackDepth = isUp ? extremeSwing.price - ext : ext - extremeSwing.price;
+        cancelLevel = ext;
+      }
+    }
+
+    if (ltfL1Lost) {
+      phase = 'structure_broken';
+      const lostSwing = isUp ? ltfGov.L1 : ltfGov.H1;
+      if (lostSwing) {
+        trigger = {
+          direction: isUp ? 'LONG' : 'SHORT',
+          type: 'reclaim',
+          level: lostSwing.price,
+          panel: timingTf,
+          cancel_if: cancelLevel,
+          stop_beyond: cancelLevel,
+          expires_after: expiryBars,
+        };
+      }
+    } else if (ltfIntact) {
+      if (pullbackDepth < CONST.PULLBACK_MIN * timingPanel.avgRange) {
+        phase = 'impulse';
+      } else {
+        phase = 'pullback';
+        const anchor = extremeSwing
+          ? ([...timingPanel.swings].reverse().find(s => s.i > extremeSwing.i && s.type === (isUp ? 'H' : 'L')) || extremeSwing)
+          : null;
+        if (anchor) {
+          let level = anchor.price;
+          for (let j = anchor.i + 1; j < closedLtf.length; j++) {
+            level = isUp ? Math.max(level, closedLtf[j].high) : Math.min(level, closedLtf[j].low);
+          }
+          const lastC = closedLtf[lastIdx].close;
+          const b = timingPanel.buf || 0;
+          if (isUp ? level > lastC + b : level < lastC - b) {
+            trigger = {
+              direction: isUp ? 'LONG' : 'SHORT',
+              type: 'resumption_break',
+              level,
+              panel: timingTf,
+              cancel_if: cancelLevel,
+              stop_beyond: cancelLevel,
+              expires_after: expiryBars,
+            };
+          }
+        }
+      }
+    }
+
+    // Check if a trigger fired within FRESH_BARS
+    if (trigger && !guard.active && !timingPanel.flags.price_beyond_unclosed) {
+      const effLevel = guard.lift_level != null
+        ? (isUp ? Math.max(trigger.level, guard.lift_level) : Math.min(trigger.level, guard.lift_level))
+        : trigger.level;
+      const side = isUp ? 'bull' : 'bear';
+      for (let j = Math.max(0, closedLtf.length - CONST.FRESH_BARS); j < closedLtf.length; j++) {
+        const b = bufAt(timingPanel.tr, j, spread);
+        const bm = bodyMedAt(closedLtf, j);
+        const cleared = isUp ? closedLtf[j].close > effLevel + b : closedLtf[j].close < effLevel - b;
+        if (cleared && bodyLed(closedLtf[j], bm, side)) {
+          phase = 'triggered';
+          episode = { status: 'fired', fired_at: closedLtf[j].epoch, level: trigger.level };
+          break;
+        }
+      }
+    }
+    if (trigger && !episode) {
+      episode = { status: 'pending', armed_at: closedLtf[lastIdx].epoch, level: trigger.level, expires_after: expiryBars };
+    }
+  }
+
+  return {
+    panels,
+    plan,
+    phase,
+    D,
+    trend: slopeInfo,
+    trigger,
+    episode,
+    guard,
+    candles,
+    structureText: formatStructureBlock(panels, plan, phase, D, trigger, episode, livePrice),
+    fiveBarText: formatFiveBarBlock(timingTf, candles, guard, D, trigger, timingPanel ? timingPanel.buf : 0),
+  };
+}
+
+function fmtT(epoch) {
+  if (!epoch) return '--:--';
+  const d = new Date(epoch * 1000);
+  return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+}
+
+function formatStructureBlock(panels, plan, phase, D, trigger, episode, livePrice) {
+  const lines = ['## STRUCTURE (app-computed from closed bars - authoritative)'];
+  const trendLabel = D === 'up' ? 'UP' : D === 'down' ? 'DOWN' : 'FLAT';
+  const dWord = D === 'up' ? 'up' : D === 'down' ? 'down' : 'flat';
+  const htfName = TF_LABEL[plan.htf] || String(plan.htf);
+  const timingName = TF_LABEL[plan.timing != null ? plan.timing : plan.ltf] || String(plan.ltf);
+  lines.push(`HTF · ${htfName}: Trend (slope) = ${trendLabel} (D = ${dWord}).`);
+  const timing = panels[plan.timing != null ? plan.timing : plan.ltf];
+  if (timing) {
+    lines.push(`LTF · ${timingName}: phase ${phase}${livePrice != null ? ' | live ' + livePrice.toFixed(2) : ''}.`);
+    if (trigger) {
+      lines.push(`  Trigger (${trigger.type}): ${trigger.direction} @ ${trigger.level.toFixed(2)} | cancel if close beyond ${trigger.cancel_if != null ? trigger.cancel_if.toFixed(2) : 'n/a'} | expires after ${trigger.expires_after} closed ${timingName} bars.`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function formatFiveBarBlock(tf, candles, guard, D, trigger, buf) {
+  const tfName = TF_LABEL[tf] || String(tf);
+  const lines = [`## LAST ${CONST.KNIFE_LOOKBACK} CLOSED + FORMING CANDLES — LTF · ${tfName} (right-most is forming and can never confirm)`];
+  for (const c of candles) {
+    const tag = c.forming ? 'forming' : 'closed ';
+    const s = c.stats;
+    lines.push(`  ${tag} ${fmtT(c.epoch)} ${s.dir.padEnd(4)} O ${c.open.toFixed(2)} H ${c.high.toFixed(2)} L ${c.low.toFixed(2)} C ${c.close.toFixed(2)} | body ${(s.bodyPct * 100).toFixed(0)}% rng · ${s.bodyRatio.toFixed(2)}x med · close ${(s.closePos * 100).toFixed(0)}%`);
+  }
+  if (guard.active) {
+    lines.push(`KNIFE GUARD (app-computed): VETO ACTIVE (${guard.reasons.join(', ')})${guard.provisional ? ' [PROVISIONAL - forming bar]' : ''}.`);
+    if (guard.lift_level != null) {
+      lines.push(`  Lift: closed ${tfName} bar ${guard.lift_dir} ${guard.lift_level.toFixed(2)} (+ buffer ${(buf || 0).toFixed(2)}).`);
+    }
+  } else {
+    lines.push(`KNIFE GUARD (app-computed): no veto against ${D === 'none' ? 'either side' : D}.`);
+  }
+  return lines.join('\n');
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    CONST, median, computeTR, avgRangeAt, bodyMedAt, bufAt,
+    candleStats, bodyLed, obviousCandle, rawPivots, buildSwings, classifySwings,
+    levelStatus, analyzePanel, knifeGuardAt, analyzeStructure,
+    formatStructureBlock, formatFiveBarBlock,
+  };
+}
+
+"use strict";
+/* ============================================================
+   Chart Agent v7 — dynamic multi-timeframe modes
+   Three setup modes, each fixing a panel set:
+     scalping  M15 context + M5 entry
+     intraday  H1 bias    + M15 entry
+     position  D1 trend   + H1 level + M15 timing
+   The app renders every panel, stitches them into ONE image and
+   sends that image with a prompt whose roles match the mode.
+   ============================================================ */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ================= MODE PLAN (the whole feature) ================= */
+const TF_LABEL = { 60: "M1", 300: "M5", 900: "M15", 3600: "H1", 86400: "D1" };
+const MODE_PLAN = {
+  scalping: { name: "Scalping", panels: [
+    { tf: 300, role: "HTF", hint: "bias and M5 level" },
+    { tf: 60, role: "LTF", hint: "M1 candle close trigger" }
+  ]},
+  intraday: { name: "Intraday", panels: [
+    { tf: 3600, role: "HTF", hint: "slope bias and session levels" },
+    { tf: 900, role: "LTF", hint: "M15 structure level" },
+    { tf: 300, role: "TIMING", hint: "M5 candle close trigger" }
+  ]},
+  position: { name: "Position", panels: [
+    { tf: 86400, role: "HTF", hint: "D1 trend and major levels" },
+    { tf: 3600, role: "LTF", hint: "H1 structure level" },
+    { tf: 900, role: "TIMING", hint: "M15 candle close trigger" }
+  ]}
+};
+const MODE_ROLE_TEXT = {
+  scalping: `- HTF panel (M5): the app has already computed the M5 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks the M5 level.
+- LTF panel (M1): trigger only. Use one of two setups in the M5 direction:
+  1) Micro-Pullback: 1-3 small M1 counter candles without breaking the micro-swing -> MARKET on M1 resumption close, or BUY_LIMIT/SELL_LIMIT at the pullback base.
+  2) Consolidation Breakout: 3-6 tight M1 candles forming a flat shelf/flag -> MARKET on first M1 body-led close breaking out of the shelf.
+- Minimum R:R to TP1: 1:1.5. Real-market typical stop: 3-8 pips.`,
+  intraday: `- HTF panel (H1): the app has already computed the H1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major session levels.
+- LTF panel (M15): marks the level where price must be reacting.
+- TIMING panel (M5): trigger only — closed M5 candle break/reclaim in the H1 direction.
+- Minimum R:R to TP1: 1:2.0. Real-market typical stop: 10-25 pips.`,
+  position: `- HTF panel (D1): the app has already computed the D1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major levels.
+- LTF panel (H1): marks the level being tested.
+- TIMING panel (M15): trigger only — closed M15 candle break/reclaim.
+- Minimum R:R to TP1: 1:3.0. Real-market typical stop: 30-100 pips.`
+};
+let mode = "intraday";
+
+/* ================= PROMPT (v7) ================= */
+const PROMPT_TEMPLATE = `You are {brand}'s chart analyst. You are analysing {symbol} — {classLabel} — in {modeName} mode ({tfSummary}), as of {asOf}.
+
+Your default answer is NO TRADE. A LONG or SHORT may only be emitted when every gate below passes.
+
+## 1. ONE CALL
+- verdict is exactly one of: "LONG", "SHORT", "NO TRADE".
+- Never output both directions. Never output a second, alternative trade. Never output a list of trades.
+- The opposite direction may appear only in flip, as a description of what would change the call. flip must not contain an entry, stop or target.
+- If you cannot choose cleanly between LONG and SHORT, the verdict is "NO TRADE". Indecision is never resolved by offering both.
+
+## 2. MARKET EXECUTION
+- The only entry you may use is the live price supplied in the trader context.
+- Every trade must be executable at that price right now, as a market order.
+- Forbidden: limit orders, entry zones, "enter on a retest", "wait for a pullback into 371-372", pending or stop-entry orders, scaling ladders.
+- Use the context last price verbatim as entry.price.
+- If the only way this works is an entry away from the current price, put that level in not_viable.what_would_make_it_viable and return NO TRADE.
+
+## 3. DON'T CHASE, DON'T WAIT FOR PERFECTION
+- A pullback is a bonus, not a precondition. If the higher-timeframe structure is intact, the lower timeframe agrees, and your own printed numbers clear the R:R gate, take the trade at the current market price.
+- Do not demand a full retrace to a level or a perfect tap of support. Real markets routinely turn after a shallow pullback; refusing every such entry is not caution, it is a missed trade.
+- What still forbids the trade is the gates, not the absence of a perfect touch:
+- C1 The move already ran: the level-to-TP1 distance is more than 3x the price-to-level distance.
+- C2 There is no level to lean on: no swing or structure the stop can sit behind.
+- C3 The stop cannot sit beyond the last 2-3 swing extremes at a sane distance.
+- C4 TP1 is closer than 1.6x the stop distance, measured on the prices printed on the axis.
+- C5 The timeframes disagree, or the chart is unclear.
+- C6 The setup needs the current unfinished candle to close a certain way.
+- Never say "wait for the retest", "enter on a pullback into X", or name an entry zone. Either the current price is tradeable or the verdict is NO TRADE.
+
+## 4. PURE PRICE ACTION
+- Read only price and time: swing highs and lows, breaks, rejections, body and wick balance, range expansion and contraction. These are level and stop anchors. The direction comes from the STRUCTURE block, not from reading patterns.
+- Never cite or estimate indicators (RSI, MACD, EMA, moving averages, Bollinger, Stochastic, Ichimoku, volume, order flow), even if lines are drawn on the chart.
+- Never name candlestick patterns. Describe the behaviour instead.
+
+## 5. TIMEFRAME ROLES — {modeName}
+The image contains {panelCount} labelled panels of the same instrument on different timeframes, top to bottom. Read them top-down and never average them together.
+{roleLines}
+- Prices printed on different panels come from the same instrument over different windows. Read each level off the panel it appears on and say which panel you read it from.
+- The single verdict must be justified by the HTF panel first and only then timed by the LTF panel.
+
+## 6. INSTRUMENT PROFILE — {profileTitle}
+{profileBlock}
+
+## 7. TREND IS GIVEN — DO NOT RE-DERIVE IT
+- The trader context carries the STRUCTURE block. It contains the app-computed slope trend for the higher timeframe: "HTF · <TF>: Trend (slope) = UP | DOWN | FLAT (D = ...)", plus the lower-timeframe phase and trigger.
+- That slope value is the single source of truth for direction. Never work out the direction yourself from the picture, never from candle shapes, never from swing highs and lows.
+- UP means LONG only. DOWN means SHORT only. FLAT means NO TRADE.
+- Swing highs and lows exist only as price anchors for levels and stops. Do not use them to decide direction, and do not restate the trend in your own words.
+
+## 8. PROCEDURE
+1. PANELS: identify each panel from its label and confirm the timeframe order.
+2. TREND FIRST: take the direction straight from the STRUCTURE block. If it says FLAT, stop here and emit "NO TRADE".
+3. LTF SECOND: read the lower panel only to time an entry in the given direction. If it contradicts, stop and go to step 9.
+4. STRUCTURE: context.structure must match the STRUCTURE block — "up" when Trend is UP, "down" when Trend is DOWN, "range" when FLAT. Never override it.
+5. LEVELS: up to 5 support or resistance levels, each tagged with the panel you read it from and its distance from the current price. The distance is arithmetic, not a guess: the level price minus the last price from the trader context, in the same decimal places the instrument uses. A level whose distance you cannot compute exactly does not go in the list. Never print a distance of 0.00000 unless the level sits exactly at the current price.
+6. MARKET TEST: run C1 to C6 and the instrument profile above. If any fails, go to step 9.
+7. If a trade survived, emit LONG or SHORT with market entry, stop, TP1 and the reasoning.
+8. Otherwise emit "NO TRADE" with the reason and the exact price conditions that would make it tradeable.
+9. FINAL CHECK: one verdict; the verdict direction matches the STRUCTURE block; LONG has stop below entry below TP1; SHORT has TP1 below entry below stop; RR matches your own numbers; no limit-style wording anywhere.
+
+## 9. RISK
+- Stop: beyond the last 2-3 swing extremes on the panel that governs the trade, plus the cost allowance in the instrument profile. Never arbitrary, never inside candle noise.
+- TP1: the next opposing level you can read, or a measured move. Never a number with no anchor.
+- Invalidation: the specific price that proves the idea wrong, stated separately from the stop.
+- R:R is computed from your own printed numbers. Do not round up to reach the gate.
+
+## 10. WRITING LIMITS
+- why: max 1 sentence. context.summary and context.momentum: max 2 sentences each. flip, not_viable.reason and not_viable.what_would_make_it_viable: max 1 sentence each. Level and swing notes: max 6 words. timeframes reads: max 12 words each. Max 3 caveats.
+- No filler, no restating the chart, no hedging paragraphs, no emoji, no markdown, no line breaks inside values.
+- Never use: "guaranteed", "risk-free", "definitely", "can't lose", "sure thing".
+
+## 11. OUTPUT CONTRACT (strict JSON, object only)
+{
+  "verdict": "LONG | SHORT | NO TRADE",
+  "conviction": "high | medium | low",
+  "instrument": { "class": "{class}", "assumption": "<one line: what you assumed and why>" },
+  "mode": "{modeName}",
+  "timeframes": { "htf": "<tf and what the HTF panel says>", "ltf": "<tf and what the LTF panel says>", "timing": "<tf and what the timing panel says, or empty>" },
+  "context": { "structure": "up | down | range", "summary": "<max 2 sentences>", "momentum": "<max 2 sentences, bodies, wicks and range only>", "last_candle": "open | closed | unknown" },
+  "levels": [ { "tf": "<panel timeframe>", "type": "support | resistance", "price": "<price>", "distance": "<from current price>", "note": "<max 6 words>" } ],
+  "entry": { "type": "MARKET", "price": "<the context last price>" },
+  "risk": { "stop": "<price>", "stop_reason": "<1 sentence>", "invalidation": "<price plus what it means>" },
+  "targets": { "tp1": "<price>", "rr": "<e.g. 1.8>", "runner": "<1 sentence or empty>" },
+  "horizon": "minutes | hours | session | days",
+  "why": "<1 sentence>",
+  "flip": "<1 sentence, what would change the call - never a trade>",
+  "not_viable": { "reason": "<1 sentence>", "what_would_make_it_viable": "<price-anchored conditions>" },
+  "caveats": ["<max 3, specific>"],
+  "disclaimer": "Educational chart analysis only - not financial advice."
+}
+Field rules: levels are always required, even on NO TRADE. context.structure must mirror the STRUCTURE block slope trend ("up" for UP, "down" for DOWN, "range" for FLAT) - it is a restatement, never a fresh judgement. instrument.class is "{class}" because that is the instrument selected; if the panels clearly show something other, keep the class, and say so in instrument.assumption and in caveats. entry is MARKET only and its price is the last price from the trader context. When verdict is "NO TRADE", entry, risk, targets and horizon are null and not_viable is specific. When verdict is "LONG" or "SHORT", not_viable is null. Return the JSON object only - no prose before or after it.
+
+## 12. TONE
+Terse, specific, decisive. A three-line answer that is right beats a page that hedges. If the honest answer is to wait, say "NO TRADE" and name the price that would change it.`;
+
+const PROFILE_SYNTHETIC = `- 24/7, no sessions, no news. Behaviour is designed, not discovered: expect drift, ordinary retracements, and a floating spread that widens during fast moves.
+- Drift instruments (Trek, Volatility): trade with the designed drift. Counter-drift needs a confirmed structure break and conviction no higher than medium.
+- Spike instruments (Crash, Boom, DEX, Jump): never fade or chase the mechanism; stops must clear the spike tail, not sit inside it.
+- Retracements are part of the design; do not read them as reversals.
+- COSTS: a floating spread. Push the stop two typical spreads beyond the swing it protects.
+- SESSION: always open. GAPS: none.`;
+
+const PROFILE_REAL = `- A real, order-driven market. Sessions open and close, liquidity thins outside the main session, and spreads widen at the rollover, around the close and in fast moves.
+- A session high or low, the prior day high or low, and any visible gap are first-class levels.
+- Do not propose a setup whose survival depends on holding through a known session gap, a weekend, or a scheduled release the chart already hints at as a vertical spike or gap.
+- Wicks that exceed structure matter: place stops beyond the wick cluster, not beyond the candle body.
+- COSTS: assume a wider spread than the visible candles suggest, and allow for slippage in the fast move.
+- SESSION: name the session you are reading (Asian, London, New York, or 24/7 for crypto) and whether the chart spans a session boundary.
+- CLOSED MARKET: if the context says the market is closed, the verdict is "NO TRADE" with the reason "market closed".`;
+
+const CLASS_LABEL = {
+  synthetic: "a Deriv synthetic index", forex: "a spot forex pair", crypto: "a crypto pair",
+  index: "a cash index", commodity: "a commodity", equity: "an equity", unknown: "an unidentified instrument"
+};
+const CLASS_DISCLAIMER = {
+  synthetic: "Synthetic indices move by design — expect drift, floating spreads and sudden jumps.",
+  forex: "Leveraged forex can gap across sessions and spreads widen at the rollover.",
+  crypto: "Crypto trades 24/7, thins out in places and can wick far beyond structure.",
+  index: "Index markets can gap at the open and around releases.",
+  commodity: "Commodity markets can gap and spike on releases.",
+  equity: "Single stocks can gap overnight and halt.",
+  unknown: "Markets move against people every day."
+};
+
+/* ================= STATE ================= */
+let activeSymbols = [];
+let currentSym = null, currentProps = null;
+let lastTick = null, prevQuote = null, openPrice = null;
+let decimals = 4;
+let barsByTf = {};                 // { 900: [bars], 300: [bars], ... }
+let pendingTf = {};                // req_id -> timeframe
+let tickSubId = null;
+
+/* Deriv sockets */
+const DERIV_ENDPOINTS = [
+  "wss://api-core.deriv.com/options/v1/ws/public",
+  "wss://api.derivws.com/trading/v1/options/ws/public",
+  "wss://ws.derivws.com/websockets/v3?app_id=1089",
+  "wss://ws.binaryws.com/websockets/v3?app_id=1089"
+];
+let ws = null, reqId = 1, wsEndpoint = 0, wsFails = 0, keepAlive = null, ws1006 = 0;
+let derivMode = "ws", reconnectDelay = 1500, relayPoll = null;
+
+const DEFAULT_MODEL = { gemini: "gemma-4-31b-it", openrouter: "google/gemma-4-31b-it:free" };
+const MODEL_OPTIONS = {
+  gemini: [
+    { v: "gemma-4-31b-it", l: "Gemma 4 31B (default)" },
+    { v: "gemma-4-26b-a4b-it", l: "Gemma 4 26B (lighter)" }
+  ],
+  openrouter: [
+    { v: "google/gemma-4-31b-it:free", l: "Gemma 4 31B · Free" },
+    { v: "google/gemma-4-31b-it", l: "Gemma 4 31B · Fast" },
+    { v: "google/gemini-2.5-flash-lite", l: "Gemini 2.5 Flash Lite · Cheap" }
+  ],
+  custom: []
+};
+let serverKeys = { gemini: false, openrouter: false };
+
+/* ================= helpers ================= */
+function fmtPrice(p) {
+  const n = Number(p);
+  if (!isFinite(n)) return String(p);
+  return n.toFixed(decimals);
+}
+function inferDecimals(q) {
+  const s = String(q);
+  const i = s.indexOf(".");
+  const d = i === -1 ? 0 : s.length - i - 1;
+  if (d > decimals) decimals = Math.min(d, 8);
+}
+function panelsOf(m) { return (MODE_PLAN[m] || MODE_PLAN.intraday).panels; }
+function tfSummary(m) {
+  return panelsOf(m).map(p => TF_LABEL[p.tf]).join(" + ");
+}
+function panelLabel(p) { return `${p.role} · ${TF_LABEL[p.tf]}`; }
+function setChip(dotOff) {
+  const d = $("dotDeriv");
+  if (d) d.className = "dot " + (dotOff ? "warn" : "on");
+}
+function derivStatus(txt, detail) {
+  const el = $("derivStatus");
+  if (!el) return;
+  el.textContent = txt;
+  if (detail) { el.title = detail; console.warn("[deriv]", detail); }
+}
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2800);
+}
+
+/* ================= instrument class ================= */
+function classifyInstrument(sym, props) {
+  const typed = String(sym || "").trim().toLowerCase();
+  const p = props || null;
+  const m = String((p && (p.market || p.underlying_symbol_type)) || "").toLowerCase();
+  if (p) {
+    if (m.includes("synthetic")) return "synthetic";
+    if (m.includes("forex")) return "forex";
+    if (m.includes("crypto")) return "crypto";
+    if (m.includes("commodit")) return "commodity";
+    if (m.includes("stock")) return "equity";
+    if (m.indexOf("indices") === 0 || m.includes("index")) return "index";
+  }
+  if (/trek|volatility|\bboom\b|\bcrash\b|\bjump\b|\bstep\b|\bdex\b|range break|drift/.test(typed)) return "synthetic";
+  if (/btc|eth|xrp|ltc|doge|\bsol\b|ada|bnb|crypto/.test(typed)) return "crypto";
+  if (/us30|nas100|nasdaq|spx|s&p|ger40|de40|uk100|jp225|dax|\bindex\b|us500|ustec/.test(typed)) return "index";
+  if (/xau|xag|gold|silver|\boil\b|wti|brent|commodity/.test(typed)) return "commodity";
+  if (/^(aapl|tsla|nvda|amzn|msft|meta|goog)/.test(typed) || /\bstock\b|\bequity\b/.test(typed)) return "equity";
+  if (/usd|eur|gbp|jpy|aud|nzd|chf|cad/.test(typed)) return "forex";
+  return "unknown";
+}
+const PROMPT_TEMPLATE_V2 = `You are {brand}'s trading analyst. You are analysing {symbol} — {classLabel} — in {modeName} mode ({tfSummary}), as of {asOf}.
+
+Panels are in ONE image, labelled top-left:
+{roleLines}
+IMPORTANT: The rightmost candle is still forming (repainting). NEVER use the forming candle to confirm an entry — base your entry strictly on the last CLOSED candle(s).
+
+## 1. SIMPLE ENTRY RULES (ONE FAILED RULE = NO TRADE)
+1. Follow the Trend: The STRUCTURE block states the higher-timeframe slope trend: "HTF · <TF>: Trend (slope) = UP | DOWN | FLAT (D = ...)". That line is the single source of truth for direction — UP -> LONG only, DOWN -> SHORT only, FLAT -> NO TRADE. Never re-derive the direction from the picture, from candle shapes, or from swing highs and lows.
+2. Spike Guard: If the trader context says VETO ACTIVE, you MUST output NO TRADE with the named trigger and its lift level.
+3. Clean Entry on Last Closed Candle(s): Look at the last closed candle on the entry timeframe for ONE of these quantified setups in the trend direction:
+   - Strong Close: body is at least 50% of the candle's high-low range and closes in the top 30% (for LONG) or bottom 30% (for SHORT).
+   - Engulfing: body completely covers the previous closed candle's body in the trend direction.
+   - Bounce: a clear rejection wick (at least 40% of the candle) followed by a close in the trend direction.
+   If none of these are present on the last closed candle(s), output NO TRADE.
+4. Execution: MARKET is preferred. Use BUY_LIMIT / SELL_LIMIT only if price is mid-pullback with a clear resting level.
+5. Stop & Target: Place stop just beyond the entry candle or nearest swing + spread buffer. Minimum R:R to TP1: 1.5 (Scalping), 2.0 (Intraday), 3.0 (Position). Never invent levels — every price must come from the candles provided.
+
+## 2. REAL MARKET vs SYNTHETIC ({profileTitle})
+{profileBlock}
+- Real markets (forex/gold/indices/crypto): Scalping uses a tight stop of a few pips (3-8 pips) and targets a few pips; Intraday 10-25 pips; Position 30-100 pips.
+- Synthetics: ignore pip caps — stops and targets are structure-based (skip if stop distance < 3-5x spread). Boom = long-side only; Crash = short-side only; Jump = expect a ~30x jump every ~20 min; Step = M1 is noise.
+
+## 3. APP-COMPUTED DATA (AUTHORITATIVE)
+Use the supplied STRUCTURE and LAST 5 CLOSED + FORMING CANDLES blocks as given.
+The STRUCTURE block's slope trend is authoritative for direction. There is no swing-structure read to make, and you must not invent one.
+
+## 4. OUTPUT CONTRACT (STRICT JSON ONLY)
+Return ONLY valid JSON matching this schema (entry, risk, targets, horizon, trigger, not_viable may be null on NO TRADE):
+{
+  "verdict": "LONG" | "SHORT" | "NO TRADE",
+  "conviction": "high" | "medium" | "low",
+  "instrument_class": "{class}",
+  "setup": {
+    "phase": "none" | "impulse" | "pullback" | "structure_broken" | "triggered",
+    "last_candle_read": "short read of the last closed timing bar",
+    "counter_candle_veto": true | false,
+    "momentum_read": "resumed" | "stalling" | "against"
+  },
+  "trigger": {
+    "direction": "LONG" | "SHORT",
+    "type": "resumption_break" | "reclaim",
+    "level": 0.0,
+    "panel": "M1" | "M5" | "M15" | "H1",
+    "condition": "exact closed-bar condition",
+    "rr_at_trigger": 0.0,
+    "stop_beyond": 0.0,
+    "cancel_if": 0.0,
+    "expires_after": 6
+  } | null,
+  "entry": { "type": "MARKET" | "BUY_LIMIT" | "SELL_LIMIT", "price": 0.0, "trigger_confirmed": "timestamp + close or resting level" } | null,
+  "risk": { "stop": 0.0, "invalidation": "reason", "stop_distance": 0.0 } | null,
+  "targets": { "tp1": 0.0, "tp2": 0.0, "rr_tp1": 0.0, "rr_tp2": 0.0 } | null,
+  "horizon": { "estimate": 0, "unit": "minutes" | "hours" | "days" } | null,
+  "not_viable": { "reason": "string", "would_flip_if": "string" } | null,
+  "thesis": "concise 1-2 sentence plain-English explanation",
+  "caveats": ["string"]
+}`;
+
+function brandFor(name) { return /trek/i.test(String(name || "")) ? "Trek Trader" : "Chart Agent"; }
+
+function getPromptVersion() {
+  try { return localStorage.getItem("chartAgentPromptV") === "v1" ? "v1" : "v2"; } catch (_) { return "v2"; }
+}
+
+function buildSystemPrompt(m, sym, asOf) {
+  const name = currentProps ? (currentProps.display_name || sym) : sym;
+  const cls = classifyInstrument(name, currentProps);
+  const brand = brandFor(name || sym);
+  const synthetic = cls === "synthetic";
+  const panels = panelsOf(m);
+  const tmpl = getPromptVersion() === "v1" ? PROMPT_TEMPLATE : PROMPT_TEMPLATE_V2;
+  return tmpl
+    .replace("{brand}", brand)
+    .replace("{symbol}", name || "this chart")
+    .replace("{classLabel}", CLASS_LABEL[cls] || CLASS_LABEL.unknown)
+    .replace("{modeName}", (MODE_PLAN[m] || MODE_PLAN.intraday).name)
+    .replace("{tfSummary}", tfSummary(m))
+    .replace("{asOf}", asOf || "an unspecified time")
+    .replace("{panelCount}", String(panels.length))
+    .replace("{roleLines}", MODE_ROLE_TEXT[m] || MODE_ROLE_TEXT.intraday)
+    .replace("{profileTitle}", synthetic ? "SYNTHETIC" : "REAL MARKET")
+    .replace("{profileBlock}", synthetic ? PROFILE_SYNTHETIC : PROFILE_REAL)
+    .replace(/{class}/g, cls);
+}
+
+/* ================= panel drawing (screen + capture) ================= */
+function panelHeader(ctx, x, y, w, p, cls) {
+  ctx.fillStyle = "rgba(79,140,255,.10)";
+  ctx.fillRect(x, y, w, 22);
+  ctx.fillStyle = "#7dd3fc";
+  ctx.font = "bold 11px Inter, system-ui";
+  ctx.textAlign = "left";
+  ctx.fillText(`${panelLabel(p)} — ${p.hint}`, x + 8, y + 15);
+  ctx.fillStyle = "#6b7385";
+  ctx.textAlign = "right";
+  ctx.fillText(String(cls || ""), x + w - 8, y + 15);
+  ctx.textAlign = "left";
+}
+function drawPanel(ctx, x, y, w, h, p, opts) {
+  const bars = barsByTf[p.tf] || [];
+  const fs = opts.fs, fsm = Math.max(9, fs - 1);
+  ctx.fillStyle = "#0e1219";
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = "#232a3a";
+  ctx.strokeRect(x + .5, y + .5, w - 1, h - 1);
+  if (!bars.length) {
+    ctx.fillStyle = "#8b93a7"; ctx.font = `${fsm}px Inter, system-ui`; ctx.textAlign = "center";
+    ctx.fillText("loading " + TF_LABEL[p.tf] + " candles…", x + w / 2, y + h / 2);
+    ctx.textAlign = "left";
+    return;
+  }
+  const padR = Math.max(48, Math.round(w * 0.085)), padL = 8, padT = 26, padB = 16;
+  const cw = w - padL - padR, ch = h - padT - padB;
+  let mn = Infinity, mx = -Infinity;
+  bars.forEach(b => { mn = Math.min(mn, b.low); mx = Math.max(mx, b.high); });
+  if (lastTick) { mn = Math.min(mn, lastTick.quote); mx = Math.max(mx, lastTick.quote); }
+  const span = (mx - mn) || 1;
+  mn -= span * .05; mx += span * .05;
+  const yv = v => y + padT + (mx - v) / (mx - mn) * ch;
+  const step = cw / bars.length;
+  const bw = Math.max(1.2, step * .62);
+
+  ctx.strokeStyle = "rgba(35,42,58,.85)";
+  ctx.fillStyle = "#6b7385";
+  ctx.font = `${fsm}px Inter, system-ui`;
+  for (let g = 0; g <= 4; g++) {
+    const v = mn + (mx - mn) * g / 4, yy = yv(v);
+    ctx.beginPath(); ctx.moveTo(x + padL, yy); ctx.lineTo(x + padL + cw, yy); ctx.stroke();
+    if (lastTick && Math.abs(yy - yv(lastTick.quote)) < 12) continue;   // leave room for the price box
+    ctx.fillText(fmtPrice(v), x + padL + cw + 6, yy + 3.5);
+  }
+  bars.forEach((b, i) => {
+    const cx = x + padL + i * step + step / 2;
+    const up = b.close >= b.open;
+    ctx.strokeStyle = up ? "#22c55e" : "#ef4444";
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath(); ctx.moveTo(cx, yv(b.high)); ctx.lineTo(cx, yv(b.low)); ctx.stroke();
+    const t1 = yv(Math.max(b.open, b.close)), t2 = yv(Math.min(b.open, b.close));
+    ctx.fillRect(cx - bw / 2, t1, bw, Math.max(1, t2 - t1));
+  });
+  if (lastTick) {
+    const yy = yv(lastTick.quote);
+    ctx.strokeStyle = "rgba(79,140,255,.85)"; ctx.setLineDash([5, 4]);
+    ctx.beginPath(); ctx.moveTo(x + padL, yy); ctx.lineTo(x + padL + cw, yy); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#4f8cff";
+    ctx.fillRect(x + padL + cw + 2, yy - 8, padR - 6, 16);
+    ctx.fillStyle = "#fff"; ctx.font = `bold ${fsm}px Inter, system-ui`;
+    ctx.fillText(fmtPrice(lastTick.quote), x + padL + cw + 5, yy + 3.5);
+    ctx.font = `${fsm}px Inter, system-ui`;
+  }
+  const tk = Math.max(1, Math.ceil(bars.length / 5));
+  ctx.fillStyle = "#4b5468"; ctx.textAlign = "center";
+  for (let i = 0; i < bars.length; i += tk) {
+    const cx = x + padL + i * step + step / 2;
+    if (cx < x + 30 || cx > x + padL + cw - 30) continue;              // no half-clipped labels
+    ctx.fillText(new Date(bars[i].epoch * 1000).toISOString().slice(5, 16).replace("T", " "), cx, y + h - 4);
+  }
+  ctx.textAlign = "left";
+}
+function paintPanels(ctx, W, H, opts) {
+  const panels = panelsOf(mode);
+  const fs = Math.max(9, Math.round(W / 105));
+  ctx.fillStyle = "#0b0e14"; ctx.fillRect(0, 0, W, H);
+  const bannerH = Math.round(fs * 2.6);
+  const cls = classifyInstrument(currentProps ? currentProps.display_name : currentSym, currentProps);
+  const title = `${(currentProps && currentProps.display_name) || currentSym || "—"} · ${MODE_PLAN[mode].name} · ${tfSummary(mode)}`;
+  ctx.fillStyle = "#e6e9f0"; ctx.font = `bold ${Math.round(fs * 1.25)}px Inter, system-ui`;
+  ctx.textAlign = "left";
+  ctx.fillText(title, 10, Math.round(fs * 1.7));
+  ctx.fillStyle = "#8b93a7"; ctx.font = `${fs}px Inter, system-ui`;
+  const stamp = lastTick && lastTick.epoch
+    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC · " + fmtPrice(lastTick.quote)
+    : "waiting for ticks";
+  ctx.textAlign = "right";
+  ctx.fillText(`${cls} · ${stamp}`, W - 10, Math.round(fs * 1.7));
+  ctx.textAlign = "left";
+  const gap = Math.round(fs * 0.7);
+  const ph = Math.floor((H - bannerH - gap * (panels.length - 1)) / panels.length);
+  const slope = htfSlope();
+  panels.forEach((p, i) => {
+    const y = bannerH + i * (ph + gap);
+    drawPanel(ctx, 0, y, W, ph, p, { fs, cls });
+    // The HTF panel header states the app-computed slope trend, so the image
+    // the model receives carries the same direction as the STRUCTURE text.
+    panelHeader(ctx, 0, y, W, p, p.role === "HTF" ? `trend (slope): ${slope.label}` : "");
+  });
+}
+
+/* ================= screen chart ================= */
+// The single slope trend the UI reads: the legend under the chart and the
+// label drawn on the image sent to the model. analyzeStructure() computes the
+// same value from the same closed bars for the STRUCTURE line in the prompt.
+function htfSlope() {
+  const htf = panelsOf(mode)[0];
+  const raw = barsByTf[htf.tf] || [];
+  const closed = raw.length > 1 ? raw.slice(0, -1) : raw;
+  return { tf: htf.tf, ...computeSlopeTrend(closed, 20) };
+}
+function drawChart() {
+  const cv = $("liveChart");
+  if (!cv) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 900, H = cv.clientHeight || 340;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  paintPanels(ctx, W, H, {});
+  // legend hint follows the HTF panel slope trend
+  const slopeInfo = typeof computeSlopeTrend === "function" ? htfSlope() : { D: "none", label: "FLAT", tf: panelsOf(mode)[0].tf };
+  const hint = $("structHint");
+  if (hint) {
+    const col = slopeInfo.D === "up" ? "#4ade80" : slopeInfo.D === "down" ? "#f87171" : "#a5b0c5";
+    hint.innerHTML = `${TF_LABEL[slopeInfo.tf]} trend (slope): <b style="color:${col}">${esc(slopeInfo.label)}</b>`;
+  }
+}
+
+/* ================= composite image for the model ================= */
+function buildComposite() {
+  const panels = panelsOf(mode);
+  const W = 1280;
+  const fs = 15;
+  const bannerH = 42;
+  const gap = 12;
+  const ph = panels.length === 3 ? 330 : 430;
+  const H = bannerH + panels.length * ph + (panels.length - 1) * gap;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d");
+  paintPanels(ctx, W, H, {});
+  const dataUrl = cv.toDataURL("image/jpeg", 0.92);
+  return { dataUrl, b64: dataUrl.split(",")[1], mime: "image/jpeg" };
+}
+
+/* ================= live data ================= */
+function derivSend(payload) {
+  payload.req_id = reqId++;
+  try { ws.send(JSON.stringify(payload)); } catch (_) {}
+  return payload.req_id;
+}
+function normalizeActiveSymbols(list) {
+  if (!Array.isArray(list)) return list;
+  list.forEach(s => {
+    if (!s.symbol && s.underlying_symbol) {
+      s.symbol = s.underlying_symbol;
+      s.display_name = s.underlying_symbol_name || s.underlying_symbol;
+      s.market = s.market || s.underlying_symbol_type;
+      s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
+    }
+  });
+  return list;
+}
+function groupOf(s) {
+  const m = String(s.market || "").toLowerCase(), sub = String(s.submarket || "").toLowerCase();
+  if (m.includes("synthetic")) return "Synthetics";
+  if (m.includes("forex")) return "Forex";
+  if (sub.includes("metal")) return "Metals";
+  if (m.includes("commodit")) return "Commodities";
+  if (m.includes("crypto")) return "Crypto";
+  if (m.indexOf("indices") === 0 || m.includes("index")) return "Indices";
+  if (m.includes("stock")) return "Stocks";
+  return "Other";
+}
+function buildMarketSelect() {
+  const sel = $("inst");
+  if (!sel || !activeSymbols.length) return;
+  const prev = currentSym;
+  const buckets = {};
+  activeSymbols.forEach(s => { const k = groupOf(s); (buckets[k] = buckets[k] || []).push(s); });
+  sel.innerHTML = "";
+  ["Synthetics", "Forex", "Metals", "Indices", "Commodities", "Crypto", "Stocks", "Other"].forEach(k => {
+    const arr = (buckets[k] || []).sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
+    if (!arr.length) return;
+    const og = document.createElement("optgroup");
+    og.label = `${k} (${arr.length})`;
+    arr.slice(0, 120).forEach(s => {
+      const o = document.createElement("option");
+      o.value = s.symbol;
+      o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+  });
+  let pick = prev;
+  if (!pick || !activeSymbols.some(s => s.symbol === pick)) {
+    const syn = activeSymbols.filter(s => groupOf(s) === "Synthetics");
+    const vol = syn.find(s => /^R_100$/.test(s.symbol)) || syn.find(s => /volatility 100/i.test(s.display_name || "")) || syn[0];
+    pick = (vol || activeSymbols[0] || {}).symbol;
+  }
+  if (pick) { sel.value = pick; subscribeInstrument(pick); }
+}
+function subscribeInstrument(sym) {
+  if (!sym) return;
+  currentSym = sym;
+  currentProps = activeSymbols.find(s => s.symbol === sym) || null;
+  if (currentProps) inferDecimals(currentProps.last_price || 0);
+  lastTick = null; prevQuote = null; openPrice = null;
+  barsByTf = {}; pendingTf = {};
+  updateProps(); drawChart();
+  if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
+  if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
+  if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
+  fetchPanels();
+  derivSend({ ticks: sym, subscribe: 1 });
+}
+function fetchPanels() {
+  if (!currentSym || !ws || ws.readyState !== 1) return;
+  panelsOf(mode).forEach(p => {
+    const rid = derivSend({ ticks_history: currentSym, count: 200, granularity: p.tf, style: "candles", end: "latest" });
+    pendingTf[rid] = p.tf;
+  });
+}
+function onCandles(m) {
+  const tf = m.req_id != null ? pendingTf[m.req_id] : null;
+  if (!tf) return;
+  delete pendingTf[m.req_id];
+  barsByTf[tf] = (m.candles || []).map(c => ({
+    epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close
+  }));
+  const ready = panelsOf(mode).every(p => (barsByTf[p.tf] || []).length);
+  if (ready) derivStatus(`Live · ${MODE_PLAN[mode].name} (${tfSummary(mode)})`);
+  drawChart();
+}
+function updateBar(q, epoch) {
+  panelsOf(mode).forEach(p => {
+    const arr = barsByTf[p.tf];
+    if (!arr || !arr.length) return;
+    const bucket = Math.floor(epoch / p.tf) * p.tf;
+    const last = arr[arr.length - 1];
+    if (bucket === last.epoch) {
+      last.close = q;
+      last.high = Math.max(last.high, q);
+      last.low = Math.min(last.low, q);
+    } else if (bucket > last.epoch) {
+      // a new candle starts at the previous close: its low must come from that
+      // close, not from the previous candle's low (which can be far below it)
+      arr.push({ epoch: bucket, open: last.close, high: Math.max(last.close, q), low: Math.min(last.close, q), close: q });
+      if (arr.length > 200) arr.shift();
+    }
+  });
+}
+function onTick(tick, subscription) {
+  if (subscription && subscription.id) tickSubId = subscription.id;
+  if (currentSym && tick.symbol && tick.symbol !== currentSym) return;
+  const q = +tick.quote;
+  prevQuote = lastTick ? lastTick.quote : null;
+  if (openPrice === null) openPrice = q;
+  lastTick = { quote: q, epoch: +tick.epoch };
+  inferDecimals(tick.quote);
+  updateBar(q, +tick.epoch);
+  updateHero();
+  drawChart();
+  updateProps();
+}
+function updateHero() {
+  if (!lastTick) return;
+  const el = $("lastPrice");
+  el.textContent = fmtPrice(lastTick.quote);
+  const up = prevQuote === null || lastTick.quote >= prevQuote;
+  el.className = "ph-price " + (up ? "up" : "down");
+  $("tickTime").textContent = new Date(lastTick.epoch * 1000).toISOString().slice(11, 19) + " UTC";
+  const d = $("tickDir");
+  d.textContent = prevQuote === null ? "—" : (up ? "▲ Up" : "▼ Down");
+  d.className = "ph-dir " + (up ? "up" : "down");
+  const chg = openPrice ? (lastTick.quote - openPrice) / openPrice * 100 : 0;
+  $("tickChange").textContent = (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%";
+}
+function updateProps() {
+  const p = currentProps;
+  const cls = classifyInstrument(p ? p.display_name : currentSym, p);
+  const rows = [
+    ["Symbol", currentSym || "—"],
+    ["Display name", (p && p.display_name) || "—"],
+    ["Market", [p && p.market, p && p.submarket].filter(Boolean).join(" / ") || "—"],
+    ["Class", cls],
+    ["Tradable", p && p.is_tradable !== undefined ? (p.is_tradable ? "Yes" : "No") : "—"],
+    ["Last price", lastTick ? fmtPrice(lastTick.quote) : "—"]
+  ];
+  $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
+  $("phSym").textContent = currentSym || "—";
+  $("phName").textContent = (p && p.display_name) || "—";
+  const nice = cls === "synthetic" ? "Synthetic" : "Real market · " + cls;
+  $("classChip").textContent = nice;
+  $("stClass").textContent = cls === "synthetic" ? "Synthetic" : "Real market";
+  const fd = $("footDisc");
+  if (fd) fd.textContent = CLASS_DISCLAIMER[cls] || CLASS_DISCLAIMER.unknown;
+  const symInput = $("symbol");
+  if (symInput) symInput.value = (p && p.display_name) || currentSym || "";
+  const plan = $("panelPlan");
+  if (plan) plan.textContent = tfSummary(mode);
+}
+
+/* ================= sockets ================= */
+function connectDeriv() {
+  if (derivMode === "relay") return;
+  if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
+  const url = DERIV_ENDPOINTS[wsEndpoint % DERIV_ENDPOINTS.length];
+  try { ws = new WebSocket(url); } catch (e) { scheduleReconnect(); return; }
+  derivStatus("Connecting live prices…", url);
+  ws.onopen = () => {
+    reconnectDelay = 1500; wsFails = 0;
+    setChip(false);
+    $("stDeriv").textContent = "Connected";
+    derivStatus("Live prices updating");
+    derivSend({ active_symbols: "brief" });
+    keepAlive = setInterval(() => { if (ws && ws.readyState === 1) derivSend({ ping: 1 }); }, 25000);
+    if (currentSym) subscribeInstrument(currentSym);
+  };
+  ws.onmessage = ev => {
+    if (ev.data === "ping") { try { ws.send("pong"); } catch (_) {} return; }
+    let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+    if (m.active_symbols) { activeSymbols = normalizeActiveSymbols(m.active_symbols); buildMarketSelect(); return; }
+    if (m.candles) { onCandles(m); return; }
+    if (m.tick) { onTick(m.tick, m.subscription); return; }
+    if (m.error) { derivStatus("Couldn't load that market", "Deriv: " + (m.error.message || "")); }
+  };
+  ws.onclose = e => {
+    if (keepAlive) { clearInterval(keepAlive); keepAlive = null; }
+    wsFails++;
+    if (wsFails % 2 === 0) wsEndpoint++;
+    if (e && e.code === 1006) ws1006++; else ws1006 = 0;
+    if ((ws1006 >= 2 || wsFails >= 4) && derivMode === "ws") { startRelay(); return; }
+    setChip(true); $("stDeriv").textContent = "Reconnecting";
+    scheduleReconnect();
+  };
+  ws.onerror = () => derivStatus("Live prices unavailable", "socket error");
+}
+function scheduleReconnect() {
+  setTimeout(connectDeriv, reconnectDelay);
+  reconnectDelay = Math.min(reconnectDelay * 1.6, 10000);
+}
+async function relayFetch(payload) {
+  const r = await fetch("/api/deriv?payload=" + encodeURIComponent(JSON.stringify(payload)));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d.data;
+}
+function startRelay() {
+  if (derivMode === "relay") return;
+  derivMode = "relay";
+  try { if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(); } } catch (_) {}
+  derivStatus("Using backup connection…");
+  (async () => {
+    try {
+      const m = await relayFetch({ active_symbols: "brief", product_type: "basic" });
+      activeSymbols = normalizeActiveSymbols(m.active_symbols || []);
+      buildMarketSelect();
+    } catch (e) { derivStatus("Live prices unavailable", "relay: " + e.message); }
+  })();
+}
+async function relayCandles() {
+  if (!currentSym) return;
+  for (const p of panelsOf(mode)) {
+    try {
+      const m = await relayFetch({ ticks_history: currentSym, count: 200, granularity: p.tf, style: "candles", end: "latest" });
+      barsByTf[p.tf] = (m.candles || []).map(c => ({ epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close }));
+      drawChart();
+    } catch (e) { derivStatus("Live prices unavailable", "relay candles: " + e.message); }
+  }
+}
+async function relayPollTick() {
+  if (relayPoll) clearInterval(relayPoll);
+  const pull = async () => {
+    if (!currentSym) return;
+    try {
+      const m = await relayFetch({ ticks_history: currentSym, count: 1, end: "latest", style: "ticks" });
+      const pr = m.history && m.history.prices, tm = m.history && m.history.times;
+      if (!pr || !pr.length) return;
+      onTick({ quote: pr[pr.length - 1], epoch: +(tm && tm[tm.length - 1]) }, null);
+    } catch (_) {}
+  };
+  relayPoll = setInterval(pull, 2000);
+  pull();
+}
+
+/* ================= user text for the model ================= */
+function buildPriorReads() {
+  const rows = historyFor(currentSym, mode, 5);
+  if (!rows.length) return "";
+  const live = lastTick ? fmtPrice(lastTick.quote) : null;
+  const out = [];
+  out.push("");
+  out.push("## YOUR PRIOR READS ON THIS INSTRUMENT");
+  out.push("Your own earlier calls on this same instrument in this same mode, kept by the browser. Oldest at the bottom.");
+  out.push("Treat them as context, never as commitments:");
+  out.push("- If the market has invalidated one of these, say so plainly and change your mind. Do not defend an old call.");
+  out.push("- Do not carry over a level, a bias or a stop that the current panels no longer support.");
+  out.push("- If nothing material has changed, repeating the same call is correct. Say the setup is unchanged.");
+  if (live) out.push("- Any entry price listed below is historical. The live price is " + live + ", and your entry.price must be that number.");
+  rows.forEach(e => {
+    const when = new Date(e.ts).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    const head = when + " | " + e.verdict + (e.conviction ? " (" + e.conviction + " conviction)" : "");
+    const body = e.verdict === "NO TRADE"
+      ? "no trade" + (e.note ? ": " + e.note : "")
+      : "entry " + e.entry + " stop " + e.stop + " TP1 " + e.tp1 + (e.rr ? ", R:R " + e.rr : "") + (e.note ? " - " + e.note : "");
+    const oc = histOutcome(e);
+    out.push("- " + head + " | " + body + (oc ? " | since: " + oc : ""));
+  });
+  return out.join("\n");
+}
+function buildUserText() {
+  const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
+  const cls = classifyInstrument(name, currentProps);
+  const panels = panelsOf(mode);
+  const lines = [];
+  lines.push(`Mode: ${MODE_PLAN[mode].name} (${panels.map(p => panelLabel(p)).join(" | ")})`);
+  lines.push(`Symbol/market: ${name}`);
+  lines.push(`Instrument class: ${cls}${cls === "synthetic" ? "" : " (real market)"}`);
+  if (currentProps) {
+    const det = [currentProps.market, currentProps.submarket].filter(Boolean).join(", ");
+    if (det) lines.push(`Instrument detail (broker feed): market ${det}`);
+    if (cls !== "synthetic" && currentProps.is_tradable !== undefined)
+      lines.push(`Market status: ${currentProps.is_tradable ? "open" : "closed"}`);
+  }
+  if (lastTick) lines.push(`Live price: ${fmtPrice(lastTick.quote)} at ${new Date(lastTick.epoch * 1000).toISOString()} (for MARKET, entry.price must be this number; for BUY_LIMIT/SELL_LIMIT, use the resting level)`);
+  const ltf = panels[panels.length - 1];
+  const arr = barsByTf[ltf.tf] || [];
+  if (arr.length) {
+    const bucket = lastTick ? Math.floor(lastTick.epoch / ltf.tf) * ltf.tf : null;
+    lines.push(`Last candle on ${TF_LABEL[ltf.tf]}: ${bucket === arr[arr.length - 1].epoch ? "open" : "closed"}`);
+  }
+  const notes = $("notes") && $("notes").value.trim();
+  if (notes) lines.push(`Trader notes: ${notes}`);
+  // The app-computed slope trend is the only direction the model is given, so
+  // the STRUCTURE block is attached for every prompt version.
+  if (typeof analyzeStructure === "function" && barsByTf) {
+    const live = lastTick && lastTick.quote != null ? Number(lastTick.quote) : null;
+    const sp = (currentProps && Number(currentProps.spread)) || 0;
+    const st = analyzeStructure(barsByTf, mode, live, sp, true);
+    window.__lastStruct = st;
+    if (st && st.structureText) lines.push("", st.structureText);
+    if (st && st.fiveBarText) lines.push("", st.fiveBarText);
+  }
+  return lines.join("\n") + buildPriorReads();
+}
+
+/* ================= call the model ================= */
+function loadCache() { try { return JSON.parse(localStorage.getItem("chartAgentCache_v3") || "{}"); } catch (_) { return {}; } }
+function saveCache(c) {
+  // keep only entries still inside the 30-minute TTL so the quota is never exhausted
+  const now = Date.now(), out = {};
+  Object.keys(c || {}).forEach(k => {
+    const e = c[k];
+    if (e && e.ts && now - e.ts < 30 * 60 * 1000) out[k] = e;
+  });
+  try { localStorage.setItem("chartAgentCache_v3", JSON.stringify(out)); } catch (_) {}
+}
+
+/* ================= memory: this browser's own past reads ================= */
+const HIST_KEY = "chartAgentHistory_v1";
+const HIST_PER_KEY = 8;                           // kept per instrument + mode
+const HIST_TOTAL_MAX = 240;                       // overall cap
+const HIST_MAX_AGE = 1000 * 60 * 60 * 24 * 30;    // 30 days
+function readHistory() {
+  try { const a = JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; }
+}
+function writeHistory(a) { try { localStorage.setItem(HIST_KEY, JSON.stringify(a)); } catch (_) {} }
+function histKey(sym, m) { return String(sym || "") + "|" + String(m || ""); }
+function historyFor(sym, m, limit) {
+  const key = histKey(sym, m), now = Date.now();
+  return readHistory()
+    .filter(e => e && histKey(e.sym, e.mode) === key && now - e.ts < HIST_MAX_AGE)
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, limit || HIST_PER_KEY);
+}
+function pushHistory(obj, price) {
+  if (!obj || !currentSym) return;
+  const v = String(obj.verdict || "NO TRADE").toUpperCase();
+  const isTrade = v === "LONG" || v === "SHORT";
+  const en = obj.entry || {}, rk = obj.risk || {}, tg = obj.targets || {}, nv = obj.not_viable || {};
+  const rec = {
+    ts: Date.now(),
+    sym: currentSym,
+    name: (currentProps && currentProps.display_name) || currentSym,
+    mode: mode,
+    verdict: isTrade ? v : "NO TRADE",
+    conviction: String(obj.conviction || ""),
+    entry: isTrade ? String(en.price || "") : "",
+    stop: isTrade ? String(rk.stop || "") : "",
+    tp1: isTrade ? String(tg.tp1 || "") : "",
+    rr: isTrade ? String(tg.rr != null && tg.rr !== "" ? tg.rr : (tg.rr_tp1 != null ? tg.rr_tp1 : "")) : "",
+    note: String(isTrade ? (obj.why || obj.thesis || "") : (nv.reason || "")).replace(/\s+/g, " ").slice(0, 160),
+    price: typeof price === "number" ? price : null
+  };
+  const all = readHistory();
+  const same = all.filter(e => histKey(e.sym, e.mode) === histKey(rec.sym, rec.mode)).sort((a, b) => b.ts - a.ts)[0];
+  // pressing analyze twice on an unchanged read must not stack duplicates
+  if (same && same.verdict === rec.verdict && same.entry === rec.entry && Date.now() - same.ts < 60000) return;
+  all.push(rec);
+  const kept = [], seen = {};
+  all.sort((a, b) => b.ts - a.ts).forEach(e => {
+    const k = histKey(e.sym, e.mode);
+    seen[k] = (seen[k] || 0) + 1;
+    if (seen[k] <= HIST_PER_KEY && Date.now() - e.ts < HIST_MAX_AGE && kept.length < HIST_TOTAL_MAX) kept.push(e);
+  });
+  writeHistory(kept);
+}
+// what the market has done to a past call since it was made
+function histOutcome(e, now) {
+  const p = typeof now === "number" ? now : (lastTick ? lastTick.quote : null);
+  if (p === null) return "";
+  if (e.verdict === "NO TRADE") return e.price ? "price was " + fmtPrice(e.price) + ", now " + fmtPrice(p) : "";
+  const stop = parseFloat(e.stop), tp1 = parseFloat(e.tp1);
+  if (e.verdict === "LONG") {
+    if (!isNaN(tp1) && p >= tp1) return "TP1 reached";
+    if (!isNaN(stop) && p <= stop) return "stopped out";
+  } else {
+    if (!isNaN(tp1) && p <= tp1) return "TP1 reached";
+    if (!isNaN(stop) && p >= stop) return "stopped out";
+  }
+  return "still open";
+}
+function fingerprint(b64) {
+  let h = 5381;
+  const seed = mode + "|" + currentSym + "|";
+  for (let i = 0; i < seed.length; i++) h = ((h << 5) + h + seed.charCodeAt(i)) | 0;
+  for (let i = 0; i < b64.length; i += 997) h = ((h << 5) + h + b64.charCodeAt(i)) | 0;
+  h = ((h << 5) + h + b64.length) | 0;
+  return seed + (h >>> 0);
+}
+function fillModels() {
+  const sel = $("model");
+  const prev = sel.value;
+  const opts = MODEL_OPTIONS[$("provider").value] || [];
+  if (!opts.length) { sel.innerHTML = `<option value="">your own model (below)</option>`; sel.disabled = true; return; }
+  sel.disabled = false;
+  sel.innerHTML = opts.map(o => `<option value="${o.v}">${o.l}</option>`).join("");
+  if (opts.some(o => o.v === prev)) sel.value = prev;
+}
+async function probeServer() {
+  try {
+    const r = await fetch("/api/analyze", { method: "GET" });
+    if (!r.ok) throw new Error("no function");
+    const d = await r.json();
+    serverKeys = { gemini: !!(d.hasGemini || d.hasKey), openrouter: !!d.hasOpenRouter };
+    const ok = serverKeys.gemini || serverKeys.openrouter;
+    $("dotServer").className = "dot " + (ok ? "on" : "warn");
+    $("stServer").textContent = ok ? "Ready" : "No key";
+    $("modeMsg").innerHTML = ok
+      ? `✅ <span><b>Everything's ready</b> — pick a setup mode and tap <b>Analyze</b>.</span>`
+      : `⚠️ <span>Analysis isn't set up — the AI key is missing on the server.</span>`;
+  } catch (_) {
+    $("dotServer").className = "dot warn";
+    $("stServer").textContent = "No key";
+  }
+}
+async function analyze(fresh) {
+  const p = $("provider").value;
+  const isCustom = p === "custom";
+  const panels = panelsOf(mode);
+  if (panels.some(pp => !(barsByTf[pp.tf] || []).length)) { toast("Still loading candles…"); return; }
+  const localKey = $("apiKey").value.trim();
+  const model = isCustom ? ($("customModel").value.trim() || "default")
+    : ($("model").value.trim() || DEFAULT_MODEL[p]);
+  const hasKey = isCustom ? !!$("customUrl").value.trim()
+    : p === "openrouter" ? !!(serverKeys.openrouter || localKey) : !!(serverKeys.gemini || localKey);
+  if (!hasKey) { toast("Analysis isn't set up yet — add your key in Settings"); return; }
+
+  showTab("report");
+  const shot = buildComposite();
+  const cache = loadCache();
+  const fp = fingerprint(shot.b64);
+  if (!fresh && cache[fp] && Date.now() - cache[fp].ts < 30 * 60 * 1000) {
+    renderReport(cache[fp].obj, { reused: true, ts: cache[fp].ts });
+    toast("Reused the read from a few minutes ago");
+    return;
+  }
+  const asOf = lastTick && lastTick.epoch
+    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+    : "unknown time";
+  const sys = buildSystemPrompt(mode, currentSym, asOf);
+  const usr = "## TRADER CONTEXT\n" + buildUserText();
+  const full = sys + "\n\n" + usr;
+
+  $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reading ${panels.length} panels (${esc(tfSummary(mode))})…<br><span style="font-size:12.5px">${esc(MODE_PLAN[mode].name)} mode — HTF decides, LTF times</span></div>`;
+  $("go").disabled = true;
+
+  const once = async () => {
+    if (isCustom) return callCustom(sys, usr);
+    if (serverKeys[p]) {
+      const r = await fetch("/api/analyze", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: full, image: { b64: shot.b64, mime: shot.mime }, model, provider: p, symbolCode: currentSym || "" })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+      return d.text;
+    }
+    return p === "gemini" ? callGemini(localKey, model, full, shot) : callOpenRouter(localKey, model, sys, usr, shot);
+  };
+  const ask = async () => {
+    try { return await once(); }
+    catch (e) {
+      const msg = String(e.message || e);
+      const busy = /overloaded|429|503|502|500|exhausted|quota|rate|busy|unavailable|try again later/i.test(msg);
+      const permanent = /API key|401|402|403|404|400|not found|not valid|credits|spend/i.test(msg);
+      if (busy && !permanent) { await new Promise(r => setTimeout(r, 3000)); return once(); }
+      throw e;
+    }
+  };
+  try {
+    let text = await ask();
+    let obj = extractJson(text);
+    if (!obj) {
+      text = await ask();
+      obj = extractJson(text);
+    }
+    if (obj) {
+      pushHistory(obj, lastTick ? lastTick.quote : null);
+      renderReport(obj, null);
+      cache[fp] = { ts: Date.now(), obj };
+      saveCache(cache);
+      $("navBadgeReport").classList.add("show");
+    } else {
+      console.warn("unparsed model output:", text);
+      $("result").innerHTML = `<div class="err">The AI's reply couldn't be read — please try again.</div>`;
+    }
+  } catch (e) {
+    console.error(e);
+    const msg = String(e.message || e);
+    let help = "Something went wrong while analyzing. Please try again.";
+    if (/402|credit/i.test(msg)) help = "This model is out of credit — switch to a free model in Settings.";
+    else if (/403|spend limit/i.test(msg)) help = "This model is blocked by a spend limit — switch models in Settings.";
+    else if (/API key|401/i.test(msg)) help = "The AI key isn't working. Check it in Settings → Advanced.";
+    else if (/429|quota|rate/i.test(msg)) help = "It's busy right now — wait a minute and try again.";
+    else if (/503|502|500|overloaded/i.test(msg)) help = "The AI is overloaded right now — wait a minute and try again.";
+    else if (/fetch/i.test(msg)) help = "Couldn't reach the AI service. Check your connection and try again.";
+    $("result").innerHTML = `<div class="err">❌ ${esc(help)}</div>`;
+  } finally {
+    $("go").disabled = false;
+  }
+}
+async function callGemini(key, model, prompt, shot) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const mk = cfg => ({
+    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: shot.mime, data: shot.b64 } }] }],
+    ...(cfg ? { generationConfig: cfg } : {})
+  });
+  const post = cfg => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mk(cfg)) });
+  let res = await post({ temperature: 0.1, maxOutputTokens: 4096, responseMimeType: "application/json" });
+  if (res.status === 400) res = await post({ temperature: 0.1, maxOutputTokens: 4096 });
+  if (res.status === 400) res = await post(null);
+  const data = await res.json();
+  if (!res.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
+  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  const text = parts.map(x => x.text || "").join("");
+  if (!text) throw new Error("Empty response");
+  return text;
+}
+async function callOpenRouter(key, model, system, userText, shot) {
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify({
+      model, temperature: 0.1,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
+      ]
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
+  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!text) throw new Error("Empty response");
+  return text;
+}
+async function callCustom(system, userText) {
+  let base = $("customUrl").value.trim().replace(/\/+$/, "");
+  if (!base) throw new Error("Model address missing");
+  const url = /\/chat\/completions$/.test(base) ? base : /\/v1$/.test(base) ? base + "/chat/completions" : base + "/v1/chat/completions";
+  const key = $("customKey").value.trim();
+  const shot = buildComposite();
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(key ? { "Authorization": "Bearer " + key } : {}) },
+    body: JSON.stringify({
+      model: $("customModel").value.trim() || "default", temperature: 0.1,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
+      ]
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
+  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!text) throw new Error("The model returned nothing");
+  return text;
+}
+function extractJson(text) {
+  let t = String(text || "").trim();
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fence) t = fence[1].trim();
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a === -1 || b === -1) return null;
+  try { return JSON.parse(t.slice(a, b + 1).replace(/,\s*([}\]])/g, "$1")); } catch (_) { return null; }
+}
+
+/* ================= report ================= */
+function historyCardHtml() {
+  // the entry recorded moments ago is the report being shown right now; older reads belong here
+  const rows = historyFor(currentSym, mode, 5).filter(e => Date.now() - e.ts > 10000).slice(0, 4);
+  if (!rows.length) return "";
+  const body = rows.map(e => {
+    const t = new Date(e.ts);
+    const when = t.toISOString().slice(0, 10) + " " + t.toISOString().slice(11, 16) + " UTC";
+    const call = e.verdict === "LONG" ? '<b class="up">LONG</b>'
+      : e.verdict === "SHORT" ? '<b class="down">SHORT</b>' : "<b>NO TRADE</b>";
+    const plan = e.verdict === "NO TRADE"
+      ? esc((e.note || "no trade").slice(0, 90))
+      : "entry " + esc(e.entry) + " · stop " + esc(e.stop) + " · TP1 " + esc(e.tp1);
+    return `<tr><td>${esc(when)}</td><td>${call}</td><td>${plan}</td><td>${esc(histOutcome(e) || "—")}</td></tr>`;
+  }).join("");
+  return `<div id="histCard"><h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:16px 0 8px">Your past reads here</h3>
+    <table class="levels"><tr><th>When</th><th>Call</th><th>Plan</th><th>Since</th></tr>${body}</table>
+    <div class="hint" id="histFoot" style="margin-top:8px">Kept in this browser only, and sent with this analysis as context.
+      <a href="#" id="forgetHist" style="color:#4c8dff;text-decoration:none">Forget this instrument</a></div></div>`;
+}
+function renderReport(obj, meta) {
+  const R = $("result");
+  if (!obj) { R.innerHTML = `<div class="err">No report came back.</div>`; return; }
+  if (obj.error) { R.innerHTML = `<div class="err">⚠️ ${esc(obj.error)}</div>`; return; }
+  const v = String(obj.verdict || "NO TRADE").toUpperCase();
+  const isTrade = v === "LONG" || v === "SHORT";
+  // v1 replies carry instrument.class; v2 replies carry instrument_class.
+  const instRaw = (obj.instrument && obj.instrument.class) || obj.instrument_class || "";
+  const cls = classifyInstrument(instRaw || currentSym, currentProps);
+  const instTxt = instRaw || cls;
+  const tfs = obj.timeframes || {};
+  const panels = panelsOf(mode);
+
+  let html = "";
+  if (meta && meta.reused) {
+    const mins = Math.max(0, Math.round((Date.now() - meta.ts) / 60000));
+    html += `<div class="reuse">💾 Same chart as ${mins < 1 ? "moments" : mins + " min"} ago — reused so it costs nothing.</div>`;
+  }
+  const vCls = v === "LONG" ? "v-long" : v === "SHORT" ? "v-short" : "v-none";
+  const stPhase = (obj.setup && obj.setup.phase) || (window.__lastStruct && window.__lastStruct.phase) || "";
+  const phaseChip = stPhase && stPhase !== "none" ? `<span class="vpill">${esc(stPhase.replace(/_/g, " ").toUpperCase())}</span>` : "";
+  const appVeto = window.__lastStruct && window.__lastStruct.guard && window.__lastStruct.guard.active;
+  const vetoedByApp = appVeto && isTrade;
+  html += `<div class="verdict ${vCls}"><div class="vmain"><div class="vtxt">${esc(vetoedByApp ? "VETOED BY APP (" + v + ")" : (isTrade ? v : "NO TRADE"))}</div>${phaseChip}`
+        + (obj.conviction ? `<span class="conv">${esc(obj.conviction)} conviction</span>` : "")
+        + `</div><div class="vmeta">`
+        + `<span class="vpill vmode">${esc(instTxt)} · ${esc(MODE_PLAN[mode].name)}</span>`
+        + `<span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "")} · ${esc(tfSummary(mode))}</span>`
+        + `</div></div>`;
+
+  // timeframe roles actually read
+  if (tfs.htf || tfs.ltf || tfs.timing) {
+    const rows = [];
+    panels.forEach(p => {
+      const key = p.role === "HTF" ? "htf" : p.role === "TIMING" ? "timing" : "ltf";
+      const read = tfs[key];
+      if (read) rows.push(`<tr><td>${esc(panelLabel(p))}</td><td>${esc(read)}</td></tr>`);
+    });
+    if (rows.length) html += `<div class="report-grid" style="grid-template-columns:1fr"><div><h3>Timeframe read</h3><table class="levels"><tr><th>Panel</th><th>What it says</th></tr>${rows.join("")}</table></div></div>`;
+  }
+
+  // trend (slope) — the single authoritative direction read
+  const tr = (window.__lastStruct && window.__lastStruct.trend) || null;
+  if (tr) {
+    const tLabel = tr.label || (tr.D === "up" ? "UP" : tr.D === "down" ? "DOWN" : "FLAT");
+    const tCls = tr.D === "up" ? "struct-up" : tr.D === "down" ? "struct-down" : "struct-range";
+    const arrow = tr.D === "up" ? "▲" : tr.D === "down" ? "▼" : "▬";
+    const net = tr.netAtr != null ? ` · ${Number(tr.netAtr) > 0 ? "+" : ""}${Number(tr.netAtr).toFixed(2)} ATR` : "";
+    const _htfTf = (window.__lastStruct && window.__lastStruct.plan && window.__lastStruct.plan.htf);
+    const htfName = _htfTf != null ? (TF_LABEL[_htfTf] || String(_htfTf)) : "";
+    html += `<div class="swings-head"><h3>Trend (slope) — ${esc(htfName)}</h3><span class="struct-badge ${tCls}">${arrow} ${esc(tLabel)}</span></div>`;
+    html += `<div class="hint" style="margin:0 0 6px">Regression slope = <b>${esc(tr.slope != null ? Number(tr.slope).toFixed(4) : "—")}</b>${esc(net)} · app-computed from closed bars, authoritative.</div>`;
+  }
+
+  // The v2 prompt returns rr_tp1 / horizon {estimate, unit} / thesis, so read
+  // both shapes instead of printing blanks and "[object Object]".
+  const fmtVal = x => (x == null || x === "" ? "—" : String(x));
+  const fmtHorizon = h => {
+    if (h == null || h === "") return "—";
+    if (typeof h === "object") return (((h.estimate != null ? h.estimate : "") + " " + (h.unit || "")).trim()) || "—";
+    return String(h);
+  };
+  if (isTrade) {
+    const en = obj.entry || {}, rk = obj.risk || {}, tg = obj.targets || {};
+    const rr = tg.rr != null && tg.rr !== "" ? tg.rr : tg.rr_tp1;
+    const tk = (label, val, cls, span) => `<div class="tk${span ? " " + span : ""}"><div class="tl">${label}</div><div class="tv ${cls || ""}">${val}</div></div>`;
+    html += `<div class="ticket">
+      ${tk("Entry", `${esc(en.type || "MARKET")} ${esc(fmtVal(en.price))}`)}
+      ${tk("Stop", esc(fmtVal(rk.stop)), "down")}
+      ${tk("TP1", esc(fmtVal(tg.tp1)), "up")}
+      ${tk("R : R", esc(fmtVal(rr)))}
+      ${tk("Horizon", esc(fmtHorizon(obj.horizon)), "", "hz")}
+      ${tk("Invalidation", esc(rk.invalidation || "—"), "small", "span3")}
+    </div>`;
+    const why = obj.why || obj.thesis;
+    if (why) html += `<div class="whyline"><b>Why now:</b> ${esc(why)}</div>`;
+    if (en.trigger_confirmed) html += `<div class="hint">Trigger: ${esc(en.trigger_confirmed)}</div>`;
+    if (rk.stop_reason) html += `<div class="hint">Stop sits there because: ${esc(rk.stop_reason)}</div>`;
+    if (rk.stop_distance != null && rk.stop_distance !== "") html += `<div class="hint">Stop distance: ${esc(rk.stop_distance)}</div>`;
+    if (tg.runner) html += `<div class="hint">Runner: ${esc(tg.runner)}</div>`;
+    if (tg.tp2 != null && tg.tp2 !== "") html += `<div class="hint">TP2: ${esc(tg.tp2)}${tg.rr_tp2 != null && tg.rr_tp2 !== "" ? ` (R:R ${esc(tg.rr_tp2)})` : ""}</div>`;
+  } else {
+    const nv = obj.not_viable || {};
+    const watch = nv.what_would_make_it_viable || nv.would_flip_if;
+    html += `<div class="noviable"><b>Not viable right now — no market entry worth taking.</b>
+      <p>${esc(nv.reason || "No clean market entry at the current price.")}</p>
+      ${watch ? `<p class="watch"><b>Watch for:</b> ${esc(watch)}</p>` : ""}</div>`;
+  }
+
+  // v1 replies describe the chart with context.* and levels[]; v2 replies use
+  // setup.* and a single trigger object. Show whichever the model actually sent.
+  const cx = obj.context || {};
+  const setup = obj.setup || {};
+  const appTrend = (window.__lastStruct && window.__lastStruct.trend) || null;
+  const visStructure = cx.structure || (appTrend ? (appTrend.D === "up" ? "up" : appTrend.D === "down" ? "down" : "range") : "");
+  const visCandle = cx.last_candle ? "last candle " + cx.last_candle : (setup.last_candle_read || "");
+  const visSummary = cx.summary || "";
+  const visMomentum = cx.momentum || (setup.momentum_read ? "Momentum: " + setup.momentum_read : "");
+  const lv = (obj.levels || []).map(l =>
+    `<tr><td>${esc(l.type || "")}</td><td>${esc(l.price || "")}</td><td>${esc(l.distance || "")}</td><td>${esc(l.note || "")}${l.tf ? ` <span style="color:var(--muted2)">·${esc(l.tf)}</span>` : ""}</td></tr>`
+  ).join("");
+  const trg = obj.trigger || null;
+  const trigTable = trg ? `<table class="levels">
+      <tr><th>Trigger</th><th>Price</th><th>Detail</th></tr>
+      <tr><td>Level</td><td>${esc(fmtVal(trg.level))}</td><td>${esc([trg.direction, String(trg.type || "").replace(/_/g, " "), trg.panel].filter(Boolean).join(" · "))}</td></tr>
+      ${trg.stop_beyond != null && trg.stop_beyond !== "" ? `<tr><td>Stop beyond</td><td>${esc(trg.stop_beyond)}</td><td></td></tr>` : ""}
+      ${trg.cancel_if != null && trg.cancel_if !== "" ? `<tr><td>Cancel if</td><td>${esc(trg.cancel_if)}</td><td>close beyond</td></tr>` : ""}
+      ${trg.rr_at_trigger != null && trg.rr_at_trigger !== "" ? `<tr><td>R:R at trigger</td><td>${esc(trg.rr_at_trigger)}</td><td></td></tr>` : ""}
+      ${trg.expires_after != null && trg.expires_after !== "" ? `<tr><td>Expires after</td><td>${esc(trg.expires_after)}</td><td>closed ${esc(trg.panel || "")} bars</td></tr>` : ""}
+      ${trg.condition ? `<tr><td>Condition</td><td colspan="2">${esc(trg.condition)}</td></tr>` : ""}
+    </table>` : "";
+  html += `<div class="report-grid">
+    <div><h3>What is visible</h3>
+      <div class="hint" style="margin:0 0 6px">Trend (slope): <b>${esc(visStructure || "—")}</b>${visCandle ? " · " + esc(visCandle) : ""}</div>
+      ${visSummary ? `<p class="whyline">${esc(visSummary)}</p>` : ""}
+      ${visMomentum ? `<p class="whyline">${esc(visMomentum)}</p>` : ""}
+      ${setup.counter_candle_veto === true ? `<p class="whyline">Counter-candle veto: active</p>` : ""}
+    </div>
+    <div><h3>${lv ? "Key levels" : (trg ? "Trigger" : "Key levels")}</h3>
+      ${lv ? `<table class="levels"><tr><th>Type</th><th>Price</th><th>From price</th><th>Note</th></tr>${lv}</table>` : (trigTable || `<div class="hint">No levels returned.</div>`)}
+    </div>
+  </div>`;
+
+  if (obj.flip) html += `<div class="flip"><b>Would flip if:</b> ${esc(obj.flip)} <span style="color:#6b7385">— not a trade</span></div>`;
+  const cav = (obj.caveats || []).filter(Boolean);
+  if (cav.length) html += `<h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:14px 0 8px">Caveats</h3><ul class="cav">${cav.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`;
+
+  html += historyCardHtml();
+  R.innerHTML = html + `<div class="hint" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px">${esc(obj.disclaimer || "Educational chart analysis only — not financial advice.")}</div>`;
+  const fh = $("forgetHist");
+  if (fh) fh.addEventListener("click", ev => {
+    ev.preventDefault();
+    const key = histKey(currentSym, mode);
+    writeHistory(readHistory().filter(e => histKey(e.sym, e.mode) !== key));
+    const card = $("histCard");
+    if (card) card.innerHTML = '<div class="hint">History cleared for this instrument.</div>';
+    toast("Forgot past reads for this instrument");
+  });
+}
+
+/* ================= tabs / settings / events ================= */
+function showTab(name) {
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + name));
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".mobile-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  if (name === "chart") requestAnimationFrame(drawChart);
+}
+document.querySelectorAll(".nav-btn, .mobile-tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$("topSettingsBtn").addEventListener("click", () => showTab("settings"));
+
+function setMode(m, fromUser) {
+  if (!MODE_PLAN[m]) return;
+  mode = m;
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  localStorage.setItem("chartAgentMode", m);
+  updateProps();
+  barsByTf = {}; pendingTf = {};
+  drawChart();
+  if (derivMode === "relay") relayCandles();
+  else if (ws && ws.readyState === 1) fetchPanels();
+  const mt = $("modeNameText");
+  if (mt) mt.textContent = MODE_PLAN[m].name;
+  const h = $("analyzeHint");
+  if (h) h.innerHTML = `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
+  if (fromUser) toast(MODE_PLAN[m].name + " mode · " + tfSummary(m));
+}
+document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode, true)));
+
+$("refreshChart").addEventListener("click", () => {
+  if (derivMode === "relay") relayCandles();
+  else if (ws && ws.readyState === 1) fetchPanels();
+  toast("Charts refreshed");
+});
+$("go").addEventListener("click", () => analyze(false));
+$("inst").addEventListener("change", e => subscribeInstrument(e.target.value));
+$("provider").addEventListener("change", () => {
+  $("customBox").style.display = $("provider").value === "custom" ? "block" : "none";
+  fillModels();
+  localStorage.setItem("chartAgentProvider", $("provider").value);
+  localStorage.setItem("chartAgentModel", $("model").value);
+  toast("Settings saved in this browser");
+});
+["model", "apiKey", "customUrl", "customKey", "customModel"].forEach(id => {
+  $(id).addEventListener("change", () => {
+    localStorage.setItem("chartAgentProvider", $("provider").value);
+    localStorage.setItem("chartAgentModel", $("model").value);
+    localKeyPrefs();
+    toast("Settings saved in this browser");
+  });
+});
+function localKeyPrefs() {
+  const keep = {};
+  ["apiKey", "customUrl", "customKey", "customModel"].forEach(id => { if ($(id).value) keep[id] = $(id).value; });
+  localStorage.setItem("chartAgentKeys", JSON.stringify(keep));
+}
+window.addEventListener("resize", drawChart);
+
+/* ================= boot ================= */
+(function boot() {
+  const savedMode = localStorage.getItem("chartAgentMode");
+  if (savedMode && MODE_PLAN[savedMode]) mode = savedMode;
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  try {
+    const prov = localStorage.getItem("chartAgentProvider");
+    if (prov && $("provider").querySelector(`option[value="${prov}"]`)) $("provider").value = prov;
+    const keys = JSON.parse(localStorage.getItem("chartAgentKeys") || "{}");
+    Object.keys(keys).forEach(k => { if ($(k)) $(k).value = keys[k]; });
+  } catch (_) {}
+  fillModels();
+  const m = localStorage.getItem("chartAgentModel");
+  if (m && document.querySelector(`#model option[value="${m}"]`)) $("model").value = m;
+  $("customBox").style.display = $("provider").value === "custom" ? "block" : "none";
+  updateProps();
+  setMode(mode, false);
+  probeServer();
+  connectDeriv();
+  drawChart();
+})();
+
+</script>
+</body>
+</html>

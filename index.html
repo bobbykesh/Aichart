@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chart Agent — Chart → Trade Plan</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- ================= SIDEBAR (desktop nav) ================= -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">📈</div>
+    <div>
+      <div class="brand-name">Chart Agent</div>
+      <div class="brand-sub">Chart → Trade Plan</div>
+    </div>
+  </div>
+
+  <div class="nav-label">Workspace</div>
+  <button class="nav-btn on" data-tab="chart"><span class="ico">📈</span> Chart <span class="badge-n" id="navBadgeChart">●</span></button>
+  <button class="nav-btn" data-tab="report"><span class="ico">📊</span> Report <span class="badge-n" id="navBadgeReport">1</span></button>
+  <button class="nav-btn" data-tab="settings"><span class="ico">⚙️</span> Settings</button>
+
+  <div class="side-status">
+    <h4>System status</h4>
+    <div class="status-row"><span class="dot on" id="dotServer"></span> AI engine <span class="st-sub" id="stServer">Ready</span></div>
+    <div class="status-row"><span class="dot on" id="dotDeriv"></span> Live prices <span class="st-sub" id="stDeriv">Connected</span></div>
+    <div class="status-row"><span class="dot on"></span> Market class <span class="st-sub" id="stClass">Synthetic</span></div>
+  </div>
+  <div class="side-foot">Deriv live feed · Pure price action · Slope trend detection</div>
+</aside>
+
+<!-- ================= MAIN ================= -->
+<div class="main">
+  <header class="topbar">
+    <div class="tb-title">Chart Agent <span>— chart → trade plan</span></div>
+    <div class="tb-spacer"></div>
+    <span class="chip"><span class="dot on"></span> AI <b>Ready</b></span>
+    <span class="chip"><span class="dot on"></span> Prices <b>Live</b></span>
+    <span class="chip" id="classChip">Synthetic</span>
+    <button class="btn btn-sm" id="topSettingsBtn">⚙️ Settings</button>
+  </header>
+
+  <nav class="mobile-tabs">
+    <button class="on" data-tab="chart">📈 Chart</button>
+    <button data-tab="report">📊 Report</button>
+    <button data-tab="settings">⚙️ Settings</button>
+  </nav>
+
+  <div class="content">
+
+    <!-- ========== CHART PANE ========== -->
+    <section class="pane on" id="pane-chart">
+      <div class="chart-grid">
+
+        <!-- LEFT: LIVE MARKET -->
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2>📈 Live market</h2>
+              <span class="live-pill"><span class="dot on"></span> Live</span>
+              <span class="sp"></span>
+              <span class="hint" style="margin:0" id="derivStatus">Deriv feed connected</span>
+            </div>
+
+            <div class="picker-row">
+              <div>
+                <label for="inst">Market</label>
+                <select id="inst"></select>
+              </div>
+              <div>
+                <label>Panels sent to the model</label>
+                <div class="hint" id="panelPlan" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+              </div>
+            </div>
+
+            <div class="price-hero">
+              <div>
+                <div class="ph-sym" id="phSym">R_100</div>
+                <div class="ph-name" id="phName">Volatility 100 Index</div>
+                <div class="ph-price up" id="lastPrice">380.97</div>
+              </div>
+              <div class="ph-meta">
+                <div id="tickTime">17:49:20 UTC</div>
+                <div class="ph-dir up" id="tickDir">▲ Up</div>
+                <div id="tickChange">+0.42%</div>
+              </div>
+            </div>
+
+            <div class="props" id="props"></div>
+
+            <div class="chart-wrap">
+              <canvas id="liveChart" width="900" height="340"></canvas>
+            </div>
+            <div class="chart-legend">
+              <span style="margin-left:auto" id="structHint">Trend: <b style="color:#4ade80">UP</b></span>
+            </div>
+
+            <div class="chart-actions">
+              <button class="btn" id="refreshChart">↻ Refresh</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: UPLOAD + ANALYZE -->
+        <div>
+
+          <div class="card">
+            <div class="card-head"><h2>🎯 Analysis setup</h2></div>
+            <div class="picker-row">
+              <div>
+                <label for="symbol">Market</label>
+                <input type="text" id="symbol" value="—" readonly title="Follows the market you pick on the left">
+              </div>
+              <div>
+                <label>Mode</label>
+                <div class="hint" id="modeNameText" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+              </div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label>Setup mode</label>
+              <div class="seg" id="modeSeg">
+                <button data-mode="scalping" title="M15 context · M5 entry">Scalping</button>
+                <button data-mode="intraday" class="on" title="H1 bias · M15 entry">Intraday</button>
+                <button data-mode="position" title="D1 trend · H1 level · M15 timing">Position</button>
+              </div>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
+              <textarea id="notes" placeholder="Anything the analysis should consider…"></textarea>
+            </div>
+            <button class="btn btn-primary btn-analyze" id="go">Analyze chart 🧠</button>
+            <div class="hint" id="analyzeHint">Live chart is ready — tap <b>Analyze</b> to generate a trade plan.</div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========== REPORT PANE ========== -->
+    <section class="pane" id="pane-report">
+      <div class="report-wrap">
+        <div class="card" id="result">
+          <div class="placeholder" id="placeholder">
+            <span class="ph-ico">📊</span>
+            Your analysis will appear here.<br>
+            Pick a market and a setup mode, then tap <b>Analyze</b>.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== SETTINGS PANE ========== -->
+    <section class="pane" id="pane-settings">
+      <div class="settings-wrap">
+        <div class="card">
+          <div class="card-head"><h2>⚙️ Settings</h2></div>
+          <div class="mode-msg" id="modeMsg">✅ <span><b>Everything's ready</b> — add a chart and tap <b>Analyze</b>.</span></div>
+
+          <details open>
+            <summary>⚙️ Advanced — AI engine</summary>
+            <div class="details-body">
+              <div class="picker-row">
+                <div class="field">
+                  <label for="model">AI model</label>
+                  <select id="model">
+                    <option value="gemma-4-31b" selected>Gemma 4 31B (default)</option>
+                    <option value="gemma-4-26b">Gemma 4 26B (lighter)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="provider">Provider</label>
+                  <select id="provider">
+                    <option value="gemini" selected>Google Gemini</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="custom">Own model</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="apiKey">Private key <span style="text-transform:none;font-weight:500">(saved in this browser only)</span></label>
+                <input type="password" id="apiKey" placeholder="Optional — only if the server has none" autocomplete="off">
+              </div>
+              <div id="customBox" style="display:none">
+                <div class="field">
+                  <label for="customUrl">Model address (OpenAI-compatible)</label>
+                  <input type="text" id="customUrl" placeholder="https://…/v1">
+                </div>
+                <div class="field">
+                  <label for="customKey">Model access key</label>
+                  <input type="password" id="customKey" placeholder="Optional" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="customModel">Model name on that address</label>
+                  <input type="text" id="customModel" placeholder="e.g. Qwen2.5-VL-7B-Instruct">
+                </div>
+              </div>
+              <div class="hint">Your choices are saved in this browser.</div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+
+<script src="/app0.js"></script>
+<script src="/app1.js"></script>
+<script src="/app2.js"></script>
+<script src="/app3.js"></script>
+<script src="/app4.js"></script>
+
+</body>
+</html>
