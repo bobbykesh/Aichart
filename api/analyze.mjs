@@ -42,7 +42,7 @@ export default async function handler(req, res) {
   }
   body = body || {};
 
-  const { prompt = "", image = {}, daily = null, symbolCode = "" } = body;
+  const { prompt = "", image = {}, daily = null, symbolCode = "", mode = "scalping" } = body;
   const provider = body.provider === "openrouter" ? "openrouter" : "gemini";
   const model = String(body.model || "").trim() || DEFAULT_MODEL[provider];
 
@@ -59,9 +59,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  // Daily top-down context: use what the browser already sent, otherwise fetch it here.
-  let dailyBars = Array.isArray(daily) && daily.length ? daily : null;
-  if (!dailyBars && symbolCode) {
+  // Daily context remains available for the hidden, future modes. Scalping uses
+  // only its M5/M1 setup context, so keep the daily block out of those calls.
+  let dailyBars = mode !== "scalping" && Array.isArray(daily) && daily.length ? daily : null;
+  if (mode !== "scalping" && !dailyBars && symbolCode) {
     try { dailyBars = await fetchDailyBars(symbolCode); } catch (_) { dailyBars = null; }
   }
   const fullPrompt = dailyBars && dailyBars.length

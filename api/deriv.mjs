@@ -113,6 +113,15 @@ async function probeHttps() {
 }
 
 // New API: symbol fields renamed + product_type not allowed on active_symbols.
+const FX_CURRENCIES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SGD", "HKD", "NOK", "SEK", "MXN", "ZAR", "PLN", "TRY", "CNH", "CZK", "HUF", "DKK", "ILS", "THB", "AED", "SAR"]);
+function isForexSymbol(s) {
+  const market = [s && s.market, s && s.underlying_symbol_type].filter(Boolean).join(" ").toLowerCase();
+  if (/\bforex\b|foreign exchange/.test(market)) return true;
+  if (market) return false;
+  let code = String((s && (s.symbol || s.underlying_symbol || s.display_name)) || "").toUpperCase();
+  code = code.replace(/[^A-Z]/g, "").replace(/^FRX/, "");
+  return code.length === 6 && FX_CURRENCIES.has(code.slice(0, 3)) && FX_CURRENCIES.has(code.slice(3, 6)) && code.slice(0, 3) !== code.slice(3, 6);
+}
 function normalizeSymbols(data) {
   const list = data && data.active_symbols;
   if (!Array.isArray(list)) return data;
@@ -120,9 +129,12 @@ function normalizeSymbols(data) {
     if (!s.symbol && s.underlying_symbol) {
       s.symbol = s.underlying_symbol;
       s.display_name = s.underlying_symbol_name || s.underlying_symbol;
-      s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
     }
+    s.market = s.market || s.underlying_symbol_type || "";
+    if (s.is_tradable === undefined && s.exchange_is_open !== undefined)
+      s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
   }
+  data.active_symbols = list.filter(isForexSymbol);
   return data;
 }
 
