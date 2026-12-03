@@ -1,59 +1,42 @@
-# Chart Agent
+# Chart Agent — Forex Scalping Signals
 
-Chart → trade plan. A single-page app that reads live Deriv candles, decides the
-trend from the regression slope of each timeframe, sends the chart plus that slope
-trend to a model, and renders the trade plan.
+A single-page forex chart monitor. It displays M5 and M1 candles, computes the M5 slope and the latest three-closed-candle net displacement for both timeframes, and asks an AI model whether the setup is viable.
+
+## Current scope
+
+- The market picker returns forex pairs only.
+- Scalping is the active strategy: M5 sets direction; M5 and M1 three-candle displacement must align with that direction.
+- The model weighs visible price action, nearby support/resistance, recent swing structure, and the app's knife-guard warning. The required momentum checks must pass; supporting confluence is not an all-items checklist.
+- The model returns `LONG`, `SHORT`, or `NO TRADE` with a short reason. `LONG` and `SHORT` include an entry-price bracket chosen from the live quote, guided by nearby chart structure when useful; `NO TRADE` has no bracket. Stops, targets, reward-to-risk, position size, and other risk-management levels remain outside the model.
+- Automatic AI checks run on each new M1 candle while the page is open. A response can arrive after that candle's opening tick, and repeated checks use provider quota/credits. The **Check now** button remains available for a manual check.
+- Intraday and Position remain in the code for later work, but their UI buttons are disabled.
 
 ## Layout
 
-Everything sits at the repository root, except the two functions in `api/`, which
-Vercel requires to be in that folder.
+Everything sits at the repository root except the two Vercel functions in `api/`.
 
 | Path | What it is |
 |---|---|
-| `index.single.html` | The readable source of the whole frontend (markup, CSS and script in one file). Edit this. |
-| `index.html`, `app.css`, `app0.js` … `app4.js` | Generated from the source by `build_assets.py`. These are the files the browser loads. None is larger than 28 KB. |
-| `api/analyze.mjs` | Serverless function that calls the model. Reads `GEMINI_API_KEY` and `OPENROUTER_API_KEY` from the environment. |
-| `api/deriv.mjs` | Serverless function that relays requests to the Deriv API. |
-| `vercel.json` | Build settings: no build step, the repository root is the static output. |
-| `MANIFEST.sha1` | SHA1 of the generated files. |
+| `index.single.html` | Authoritative frontend source (markup, styles and script). Edit this. |
+| `index.html`, `app.css`, `app0.js` … | Generated browser assets. |
+| `build_assets.py` | Splits the source into small, syntax-checked browser assets and writes `MANIFEST.sha1`. |
+| `api/analyze.mjs` | Serverless AI relay. Reads `GEMINI_API_KEY` and `OPENROUTER_API_KEY` from the environment. |
+| `api/deriv.mjs` | Serverless live-data relay; its market list is filtered to forex pairs. |
+| `vercel.json` | Static deployment settings. |
 
 ## Editing
 
 1. Edit `index.single.html`.
-2. Regenerate the split files:
+2. Regenerate the deployable files:
 
-   ```
+   ```sh
    python3 build_assets.py
    ```
 
-3. Commit the source and the generated files together.
-
-The splitter cuts the script only at top-level statement boundaries, so every
-piece parses on its own. It runs `node --check` on each piece and refuses to
-write one that does not parse.
+3. Commit the source and generated files together. The script checks each JavaScript piece with `node --check` and refuses to write pieces that do not parse.
 
 ## Deploying
 
-The repository deploys to Vercel as it is: no build command, output directory
-`.`, and the two functions under `api/`.
+The repository deploys directly from its root with no build step. Set `GEMINI_API_KEY` and/or `OPENROUTER_API_KEY` in the Vercel Production environment. The existing `chart-agent` project may need Git deployments enabled under Settings → Git, or can be deployed with the Vercel CLI.
 
-1. Push this repository to GitHub.
-2. In Vercel, import it, or connect it to the existing `chart-agent` project.
-3. Set `GEMINI_API_KEY` and `OPENROUTER_API_KEY` for the Production environment.
-4. The existing `chart-agent` project has "create deployments for pushes" turned
-   off. Turn it on under Settings → Git, or deploy from the CLI with
-   `vercel --prod`.
-
-The functions need Node 22 or newer. The daily-candle fetch uses the global
-`WebSocket`; on older Node it is skipped and the rest of the app works.
-
-For local work on the functions, run `vercel dev` in the repository root.
-
-## Why the frontend is split
-
-An earlier deployment uploaded the frontend as one 125 KB `index.html`. That
-payload was damaged in transit: a stray `}` appeared at byte 54,648, which is a
-JavaScript syntax error, so the page never loaded. Keeping every file small means
-a damaged upload can no longer take the whole page down, and the SHA1 manifest
-makes any mismatch visible.
+The functions need Node 22 or newer. The AI function skips its extra daily context for Scalping so those checks stay focused on M5/M1.

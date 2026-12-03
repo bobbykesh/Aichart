@@ -1,3 +1,19 @@
+"use strict";
+/* ============================================================
+   Chart Agent v7 — dynamic multi-timeframe modes
+   Three setup modes, each fixing a panel set:
+     scalping  M5 slope + M1 entry signal
+     intraday  H1 bias    + M15 entry
+     position  D1 trend   + H1 level + M15 timing
+   The app renders every panel, stitches them into ONE image and
+   sends that image with a prompt whose roles match the mode.
+   ============================================================ */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ================= MODE PLAN (the whole feature) ================= */
+const TF_LABEL = { 60: "M1", 300: "M5", 900: "M15", 3600: "H1", 86400: "D1" };
 const MODE_PLAN = {
   scalping: { name: "Scalping", panels: [
     { tf: 300, role: "HTF", hint: "bias and M5 level" },
@@ -15,11 +31,7 @@ const MODE_PLAN = {
   ]}
 };
 const MODE_ROLE_TEXT = {
-  scalping: `- HTF panel (M5): the app has already computed the M5 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks the M5 level.
-- LTF panel (M1): trigger only. Use one of two setups in the M5 direction:
-  1) Micro-Pullback: 1-3 small M1 counter candles without breaking the micro-swing -> MARKET on M1 resumption close, or BUY_LIMIT/SELL_LIMIT at the pullback base.
-  2) Consolidation Breakout: 3-6 tight M1 candles forming a flat shelf/flag -> MARKET on first M1 body-led close breaking out of the shelf.
-- Minimum R:R to TP1: 1:1.5. Real-market typical stop: 3-8 pips.`,
+  scalping: `M5 slope sets direction. The last three closed M5 bars and last three closed M1 bars must each have net close-to-close displacement with that direction. The model reviews the chart for viability; no stop, target, or reward-to-risk is requested.`,
   intraday: `- HTF panel (H1): the app has already computed the H1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major session levels.
 - LTF panel (M15): marks the level where price must be reacting.
 - TIMING panel (M5): trigger only — closed M5 candle break/reclaim in the H1 direction.
@@ -29,7 +41,7 @@ const MODE_ROLE_TEXT = {
 - TIMING panel (M15): trigger only — closed M15 candle break/reclaim.
 - Minimum R:R to TP1: 1:3.0. Real-market typical stop: 30-100 pips.`
 };
-let mode = "intraday";
+let mode = "scalping";
 
 /* ================= PROMPT (v7) ================= */
 const PROMPT_TEMPLATE = `You are {brand}'s chart analyst. You are analysing {symbol} — {classLabel} — in {modeName} mode ({tfSummary}), as of {asOf}.
@@ -127,34 +139,46 @@ Field rules: levels are always required, even on NO TRADE. context.structure mus
 ## 12. TONE
 Terse, specific, decisive. A three-line answer that is right beats a page that hedges. If the honest answer is to wait, say "NO TRADE" and name the price that would change it.`;
 
-const PROFILE_SYNTHETIC = `- 24/7, no sessions, no news. Behaviour is designed, not discovered: expect drift, ordinary retracements, and a floating spread that widens during fast moves.
-- Drift instruments (Trek, Volatility): trade with the designed drift. Counter-drift needs a confirmed structure break and conviction no higher than medium.
-- Spike instruments (Crash, Boom, DEX, Jump): never fade or chase the mechanism; stops must clear the spike tail, not sit inside it.
-- Retracements are part of the design; do not read them as reversals.
-- COSTS: a floating spread. Push the stop two typical spreads beyond the swing it protects.
-- SESSION: always open. GAPS: none.`;
-
-const PROFILE_REAL = `- A real, order-driven market. Sessions open and close, liquidity thins outside the main session, and spreads widen at the rollover, around the close and in fast moves.
-- A session high or low, the prior day high or low, and any visible gap are first-class levels.
-- Do not propose a setup whose survival depends on holding through a known session gap, a weekend, or a scheduled release the chart already hints at as a vertical spike or gap.
-- Wicks that exceed structure matter: place stops beyond the wick cluster, not beyond the candle body.
-- COSTS: assume a wider spread than the visible candles suggest, and allow for slippage in the fast move.
-- SESSION: name the session you are reading (Asian, London, New York, or 24/7 for crypto) and whether the chart spans a session boundary.
-- CLOSED MARKET: if the context says the market is closed, the verdict is "NO TRADE" with the reason "market closed".`;
+const PROFILE_REAL = `- Spot forex trades in sessions; liquidity and spreads can change around rollovers and session transitions.
+- Visible session highs/lows, prior-day highs/lows, and nearby price reactions may support or weaken the setup.
+- Do not invent news, session levels, or market conditions that are not visible or supplied.
+- If the broker context says the pair is closed, return NO TRADE.`;
 
 const CLASS_LABEL = {
-  synthetic: "a Deriv synthetic index", forex: "a spot forex pair", crypto: "a crypto pair",
-  index: "a cash index", commodity: "a commodity", equity: "an equity", unknown: "an unidentified instrument"
+  forex: "a spot forex pair",
+  unknown: "an unconfirmed forex pair"
 };
 const CLASS_DISCLAIMER = {
-  synthetic: "Synthetic indices move by design — expect drift, floating spreads and sudden jumps.",
-  forex: "Leveraged forex can gap across sessions and spreads widen at the rollover.",
-  crypto: "Crypto trades 24/7, thins out in places and can wick far beyond structure.",
-  index: "Index markets can gap at the open and around releases.",
-  commodity: "Commodity markets can gap and spike on releases.",
-  equity: "Single stocks can gap overnight and halt.",
-  unknown: "Markets move against people every day."
+  forex: "Forex trading involves leverage; spreads and execution can change around sessions and fast markets.",
+  unknown: "Confirm that the selected instrument is a forex pair before using this analysis."
 };
+
+const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's forex scalping setup reviewer for {symbol}, as of {asOf}.
+Your only job is to judge whether this setup is viable and return an entry-direction signal. The trader handles execution and all risk management.
+
+REQUIRED CONDITIONS
+- Use the supplied M5 slope as the direction: UP allows LONG only; DOWN allows SHORT only; FLAT means NO TRADE. Do not use swing highs or lows to choose direction.
+- Compare the oldest and newest closes across the last three CLOSED M5 candles. Their net movement must be in the M5 slope direction. There is no minimum movement-size threshold.
+- Apply the same three-closed-candle net close-to-close check to M1. Its movement must also be in the M5 slope direction. If either displacement is missing, flat, or against the slope, return NO TRADE for now.
+- Return LONG or SHORT only when the required conditions align. Treat it as an entry signal for the M1 open described in the trader context; the check may finish after that candle has opened. Use the supplied live price at check as the reference quote.
+
+ENTRY BRACKET
+- For LONG or SHORT, return an entry bracket with numeric low and high price bounds. Let the model choose a compact, plausible band from the live price at check; use nearby M1/M5 structure or relevant levels to guide it when helpful. Keep the band grounded in the chart and near enough to the quote for this M1 setup; do not invent distant prices.
+- Use the instrument's displayed quote precision, and ensure low is less than high. The bracket is an entry zone, not a single entry price, stop, or target.
+- If no plausible bracket can be justified from the live quote and chart for this setup, return NO TRADE. For NO TRADE, omit the entry_bracket field.
+
+CONFLUENCE
+- Consider M5/M1 price action, nearby support or resistance, and recent swing structure as evidence about setup quality. The M5 slope and both displacement checks are required; nearby levels and swing structure are supporting evidence, not a checklist. Do not reject a setup only because one supporting clue is absent. A clear opposing level or conflicting price action may still make the setup not viable.
+- The supplied knife-guard warning is context only. It is not an automatic veto.
+- Use swing structure only as confluence, never to override the M5 slope.
+
+Do not output a single entry price, stop-loss, take-profit, reward-to-risk, position size, or other risk-management level. The entry bracket is the only price range allowed. Do not turn supporting clues into extra mandatory rules.
+
+Return ONLY a JSON object with one short plain-language reason. For LONG or SHORT, include the bracket:
+{"verdict":"LONG","entry_bracket":{"low":1.10010,"high":1.10035},"reason":"Brief confluence feedback."}
+For NO TRADE, omit the bracket:
+{"verdict":"NO TRADE","reason":"Brief reason."}
+Use only the keys shown for that verdict. No markdown or text outside the JSON object.`;
 
 /* ================= STATE ================= */
 let activeSymbols = [];
@@ -189,6 +213,9 @@ const MODEL_OPTIONS = {
   custom: []
 };
 let serverKeys = { gemini: false, openrouter: false };
+let analysisInFlight = false;
+let queuedAutoCheck = false;
+let lastAutoM1Bucket = null;
 
 /* ================= helpers ================= */
 function fmtPrice(p) {
@@ -223,26 +250,22 @@ function toast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2800);
 }
 
-/* ================= instrument class ================= */
+/* ================= forex-only instrument validation ================= */
+const FX_CURRENCIES = new Set(["USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "SGD", "HKD", "NOK", "SEK", "MXN", "ZAR", "PLN", "TRY", "CNH", "CZK", "HUF", "DKK", "ILS", "THB", "AED", "SAR"]);
+function isForexPair(value) {
+  const item = value && typeof value === "object" ? value : null;
+  const marketText = item
+    ? [item.market, item.underlying_symbol_type].filter(Boolean).join(" ").toLowerCase()
+    : "";
+  if (/\bforex\b|foreign exchange/.test(marketText)) return true;
+  if (marketText) return false;
+  let code = item ? (item.symbol || item.underlying_symbol || item.display_name || "") : String(value || "");
+  code = String(code).toUpperCase().replace(/[^A-Z]/g, "").replace(/^FRX/, "");
+  if (code.length !== 6) return false;
+  return FX_CURRENCIES.has(code.slice(0, 3)) && FX_CURRENCIES.has(code.slice(3, 6)) && code.slice(0, 3) !== code.slice(3, 6);
+}
 function classifyInstrument(sym, props) {
-  const typed = String(sym || "").trim().toLowerCase();
-  const p = props || null;
-  const m = String((p && (p.market || p.underlying_symbol_type)) || "").toLowerCase();
-  if (p) {
-    if (m.includes("synthetic")) return "synthetic";
-    if (m.includes("forex")) return "forex";
-    if (m.includes("crypto")) return "crypto";
-    if (m.includes("commodit")) return "commodity";
-    if (m.includes("stock")) return "equity";
-    if (m.indexOf("indices") === 0 || m.includes("index")) return "index";
-  }
-  if (/trek|volatility|\bboom\b|\bcrash\b|\bjump\b|\bstep\b|\bdex\b|range break|drift/.test(typed)) return "synthetic";
-  if (/btc|eth|xrp|ltc|doge|\bsol\b|ada|bnb|crypto/.test(typed)) return "crypto";
-  if (/us30|nas100|nasdaq|spx|s&p|ger40|de40|uk100|jp225|dax|\bindex\b|us500|ustec/.test(typed)) return "index";
-  if (/xau|xag|gold|silver|\boil\b|wti|brent|commodity/.test(typed)) return "commodity";
-  if (/^(aapl|tsla|nvda|amzn|msft|meta|goog)/.test(typed) || /\bstock\b|\bequity\b/.test(typed)) return "equity";
-  if (/usd|eur|gbp|jpy|aud|nzd|chf|cad/.test(typed)) return "forex";
-  return "unknown";
+  return isForexPair(props || sym) ? "forex" : "unknown";
 }
 const PROMPT_TEMPLATE_V2 = `You are {brand}'s trading analyst. You are analysing {symbol} — {classLabel} — in {modeName} mode ({tfSummary}), as of {asOf}.
 
@@ -261,10 +284,8 @@ IMPORTANT: The rightmost candle is still forming (repainting). NEVER use the for
 4. Execution: MARKET is preferred. Use BUY_LIMIT / SELL_LIMIT only if price is mid-pullback with a clear resting level.
 5. Stop & Target: Place stop just beyond the entry candle or nearest swing + spread buffer. Minimum R:R to TP1: 1.5 (Scalping), 2.0 (Intraday), 3.0 (Position). Never invent levels — every price must come from the candles provided.
 
-## 2. REAL MARKET vs SYNTHETIC ({profileTitle})
+## 2. FOREX MARKET PROFILE
 {profileBlock}
-- Real markets (forex/gold/indices/crypto): Scalping uses a tight stop of a few pips (3-8 pips) and targets a few pips; Intraday 10-25 pips; Position 30-100 pips.
-- Synthetics: ignore pip caps — stops and targets are structure-based (skip if stop distance < 3-5x spread). Boom = long-side only; Crash = short-side only; Jump = expect a ~30x jump every ~20 min; Step = M1 is noise.
 
 ## 3. APP-COMPUTED DATA (AUTHORITATIVE)
 Use the supplied STRUCTURE and LAST 5 CLOSED + FORMING CANDLES blocks as given.
@@ -302,7 +323,7 @@ Return ONLY valid JSON matching this schema (entry, risk, targets, horizon, trig
   "caveats": ["string"]
 }`;
 
-function brandFor(name) { return /trek/i.test(String(name || "")) ? "Trek Trader" : "Chart Agent"; }
+function brandFor() { return "Chart Agent"; }
 
 function getPromptVersion() {
   try { return localStorage.getItem("chartAgentPromptV") === "v1" ? "v1" : "v2"; } catch (_) { return "v2"; }
@@ -310,22 +331,26 @@ function getPromptVersion() {
 
 function buildSystemPrompt(m, sym, asOf) {
   const name = currentProps ? (currentProps.display_name || sym) : sym;
+  if (m === "scalping") {
+    return SCALPING_SIGNAL_PROMPT
+      .replace("{symbol}", name || "this forex pair")
+      .replace("{asOf}", asOf || "an unspecified time");
+  }
   const cls = classifyInstrument(name, currentProps);
   const brand = brandFor(name || sym);
-  const synthetic = cls === "synthetic";
   const panels = panelsOf(m);
   const tmpl = getPromptVersion() === "v1" ? PROMPT_TEMPLATE : PROMPT_TEMPLATE_V2;
   return tmpl
     .replace("{brand}", brand)
-    .replace("{symbol}", name || "this chart")
+    .replace("{symbol}", name || "this forex pair")
     .replace("{classLabel}", CLASS_LABEL[cls] || CLASS_LABEL.unknown)
     .replace("{modeName}", (MODE_PLAN[m] || MODE_PLAN.intraday).name)
     .replace("{tfSummary}", tfSummary(m))
     .replace("{asOf}", asOf || "an unspecified time")
     .replace("{panelCount}", String(panels.length))
     .replace("{roleLines}", MODE_ROLE_TEXT[m] || MODE_ROLE_TEXT.intraday)
-    .replace("{profileTitle}", synthetic ? "SYNTHETIC" : "REAL MARKET")
-    .replace("{profileBlock}", synthetic ? PROFILE_SYNTHETIC : PROFILE_REAL)
+    .replace("{profileTitle}", "FOREX")
+    .replace("{profileBlock}", PROFILE_REAL)
     .replace(/{class}/g, cls);
 }
 
@@ -403,43 +428,4 @@ function drawPanel(ctx, x, y, w, h, p, opts) {
     ctx.fillText(new Date(bars[i].epoch * 1000).toISOString().slice(5, 16).replace("T", " "), cx, y + h - 4);
   }
   ctx.textAlign = "left";
-}
-function paintPanels(ctx, W, H, opts) {
-  const panels = panelsOf(mode);
-  const fs = Math.max(9, Math.round(W / 105));
-  ctx.fillStyle = "#0b0e14"; ctx.fillRect(0, 0, W, H);
-  const bannerH = Math.round(fs * 2.6);
-  const cls = classifyInstrument(currentProps ? currentProps.display_name : currentSym, currentProps);
-  const title = `${(currentProps && currentProps.display_name) || currentSym || "—"} · ${MODE_PLAN[mode].name} · ${tfSummary(mode)}`;
-  ctx.fillStyle = "#e6e9f0"; ctx.font = `bold ${Math.round(fs * 1.25)}px Inter, system-ui`;
-  ctx.textAlign = "left";
-  ctx.fillText(title, 10, Math.round(fs * 1.7));
-  ctx.fillStyle = "#8b93a7"; ctx.font = `${fs}px Inter, system-ui`;
-  const stamp = lastTick && lastTick.epoch
-    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC · " + fmtPrice(lastTick.quote)
-    : "waiting for ticks";
-  ctx.textAlign = "right";
-  ctx.fillText(`${cls} · ${stamp}`, W - 10, Math.round(fs * 1.7));
-  ctx.textAlign = "left";
-  const gap = Math.round(fs * 0.7);
-  const ph = Math.floor((H - bannerH - gap * (panels.length - 1)) / panels.length);
-  const slope = htfSlope();
-  panels.forEach((p, i) => {
-    const y = bannerH + i * (ph + gap);
-    drawPanel(ctx, 0, y, W, ph, p, { fs, cls });
-    // The HTF panel header states the app-computed slope trend, so the image
-    // the model receives carries the same direction as the STRUCTURE text.
-    panelHeader(ctx, 0, y, W, p, p.role === "HTF" ? `trend (slope): ${slope.label}` : "");
-  });
-}
-
-/* ================= screen chart ================= */
-// The single slope trend the UI reads: the legend under the chart and the
-// label drawn on the image sent to the model. analyzeStructure() computes the
-// same value from the same closed bars for the STRUCTURE line in the prompt.
-function htfSlope() {
-  const htf = panelsOf(mode)[0];
-  const raw = barsByTf[htf.tf] || [];
-  const closed = raw.length > 1 ? raw.slice(0, -1) : raw;
-  return { tf: htf.tf, ...computeSlopeTrend(closed, 20) };
 }

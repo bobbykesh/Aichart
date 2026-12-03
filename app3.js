@@ -1,3 +1,160 @@
+async function analyze(fresh, options = {}) {
+  const automatic = !!options.automatic;
+  if (analysisInFlight) {
+    if (automatic) queuedAutoCheck = true;
+    else toast("A check is already running");
+    return;
+  }
+  const requestMode = mode;
+  const requestSymbol = currentSym;
+  const p = $("provider").value;
+  const isCustom = p === "custom";
+  const panels = panelsOf(requestMode);
+  if (panels.some(pp => !(barsByTf[pp.tf] || []).length)) {
+    if (automatic) setAutoStatus("Waiting for live M5 and M1 candles to load.");
+    else toast("Still loading candles…");
+    return;
+  }
+  const localKey = $("apiKey").value.trim();
+  const model = isCustom ? ($("customModel").value.trim() || "default")
+    : ($("model").value.trim() || DEFAULT_MODEL[p]);
+  const hasKey = isCustom ? !!$("customUrl").value.trim()
+    : p === "openrouter" ? !!(serverKeys.openrouter || localKey) : !!(serverKeys.gemini || localKey);
+  if (!hasKey) {
+    if (automatic) setAutoStatus("Add an AI key in Settings to enable automatic checks.");
+    else toast("Analysis isn't set up yet — add your key in Settings");
+    return;
+  }
+
+  analysisInFlight = true;
+  if (automatic) {
+    setAutoStatus("Checking the new M1 candle with the AI… the response may arrive after its open.");
+  } else {
+    showTab("report");
+    $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reviewing the ${esc(tfSummary(requestMode))} forex setup…</div>`;
+  }
+  if ($("go")) $("go").disabled = true;
+  const shot = buildComposite();
+  const referencePrice = lastTick && Number.isFinite(Number(lastTick.quote)) ? Number(lastTick.quote) : null;
+  const cache = loadCache();
+  const fp = fingerprint(shot.b64);
+  if (requestMode !== "scalping" && !automatic && !fresh && cache[fp] && Date.now() - cache[fp].ts < 30 * 60 * 1000) {
+    renderReport(cache[fp].obj, { reused: true, ts: cache[fp].ts });
+    toast("Reused the read from a few minutes ago");
+    analysisInFlight = false;
+    if ($("go")) $("go").disabled = false;
+    return;
+  }
+  const asOf = lastTick && lastTick.epoch
+    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+    : "unknown time";
+  const sys = buildSystemPrompt(requestMode, requestSymbol, asOf);
+  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic);
+  const full = sys + "\n\n" + usr;
+
+  const once = async () => {
+    if (isCustom) return callCustom(sys, usr);
+    if (serverKeys[p]) {
+      const r = await fetch("/api/analyze", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: full, image: { b64: shot.b64, mime: shot.mime }, model, provider: p, symbolCode: requestSymbol || "", mode: requestMode })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+      return d.text;
+    }
+    return p === "gemini" ? callGemini(localKey, model, full, shot) : callOpenRouter(localKey, model, sys, usr, shot);
+  };
+  const ask = async () => {
+    try { return await once(); }
+    catch (e) {
+      const msg = String(e.message || e);
+      const busy = /overloaded|429|503|502|500|exhausted|quota|rate|busy|unavailable|try again later/i.test(msg);
+      const permanent = /API key|401|402|403|404|400|not found|not valid|credits|spend/i.test(msg);
+      if (busy && !permanent) { await new Promise(r => setTimeout(r, 3000)); return once(); }
+      throw e;
+    }
+  };
+  try {
+    let text = await ask();
+    let obj = extractJson(text);
+    if (!obj) {
+      text = await ask();
+      obj = extractJson(text);
+    }
+    if (currentSym !== requestSymbol || mode !== requestMode) {
+      if (automatic) setAutoStatus("Discarded a late response for the previous pair.");
+      return;
+    }
+    if (obj) {
+      if (requestMode !== "scalping") pushHistory(obj, lastTick ? lastTick.quote : null);
+      renderReport(obj, { automatic, referencePrice });
+      if (requestMode !== "scalping") {
+        cache[fp] = { ts: Date.now(), obj };
+        saveCache(cache);
+      }
+      $("navBadgeReport").classList.add("show");
+    } else {
+      console.warn("unparsed model output:", text);
+      if (automatic) setAutoStatus("The AI reply could not be read; the next M1 check will retry.");
+      else $("result").innerHTML = `<div class="err">The AI's reply couldn't be read — please try again.</div>`;
+    }
+  } catch (e) {
+    console.error(e);
+    const msg = String(e.message || e);
+    let help = "Something went wrong while analyzing. Please try again.";
+    if (/402|credit/i.test(msg)) help = "This model is out of credit — switch to another model in Settings.";
+    else if (/403|spend limit/i.test(msg)) help = "This model is blocked by a spend limit — switch models in Settings.";
+    else if (/API key|401/i.test(msg)) help = "The AI key isn't working. Check it in Settings → Advanced.";
+    else if (/429|quota|rate/i.test(msg)) help = "It's busy right now — wait a minute and try again.";
+    else if (/503|502|500|overloaded/i.test(msg)) help = "The AI is overloaded right now — wait a minute and try again.";
+    else if (/fetch/i.test(msg)) help = "Couldn't reach the AI service. Check your connection and try again.";
+    if (automatic) setAutoStatus("Automatic check failed: " + help);
+    else $("result").innerHTML = `<div class="err">❌ ${esc(help)}</div>`;
+  } finally {
+    analysisInFlight = false;
+    if ($("go")) $("go").disabled = false;
+    if (queuedAutoCheck) {
+      queuedAutoCheck = false;
+      if (mode === "scalping" && currentSym) setTimeout(() => { void analyze(true, { automatic: true }); }, 0);
+    }
+  }
+}
+async function callGemini(key, model, prompt, shot) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  const mk = cfg => ({
+    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: shot.mime, data: shot.b64 } }] }],
+    ...(cfg ? { generationConfig: cfg } : {})
+  });
+  const post = cfg => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mk(cfg)) });
+  let res = await post({ temperature: 0.1, maxOutputTokens: 4096, responseMimeType: "application/json" });
+  if (res.status === 400) res = await post({ temperature: 0.1, maxOutputTokens: 4096 });
+  if (res.status === 400) res = await post(null);
+  const data = await res.json();
+  if (!res.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
+  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  const text = parts.map(x => x.text || "").join("");
+  if (!text) throw new Error("Empty response");
+  return text;
+}
+async function callOpenRouter(key, model, system, userText, shot) {
+  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+    body: JSON.stringify({
+      model, temperature: 0.1,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
+      ]
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
+  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (!text) throw new Error("Empty response");
+  return text;
+}
 async function callCustom(system, userText) {
   let base = $("customUrl").value.trim().replace(/\/+$/, "");
   if (!base) throw new Error("Model address missing");
@@ -50,7 +207,73 @@ function historyCardHtml() {
     <div class="hint" id="histFoot" style="margin-top:8px">Kept in this browser only, and sent with this analysis as context.
       <a href="#" id="forgetHist" style="color:#4c8dff;text-decoration:none">Forget this instrument</a></div></div>`;
 }
+function updateSignalPreview(verdict, reason, bracket, referencePrice) {
+  const call = $("signalPreviewCall");
+  const note = $("signalPreviewReason");
+  const band = $("signalPreviewBracket");
+  if (call) {
+    call.textContent = verdict;
+    call.className = "signal-preview-call " + (verdict === "LONG" ? "long" : verdict === "SHORT" ? "short" : "no-trade");
+  }
+  if (note) note.textContent = reason || "No confluence feedback returned.";
+  if (band) {
+    if ((verdict === "LONG" || verdict === "SHORT") && bracket) {
+      const quote = referencePrice != null && Number.isFinite(Number(referencePrice))
+        ? ` · Quote at check ${fmtPrice(referencePrice)}` : "";
+      band.textContent = `Entry bracket: ${fmtPrice(bracket.low)}–${fmtPrice(bracket.high)}${quote}`;
+      band.classList.add("show");
+    } else {
+      band.textContent = "";
+      band.classList.remove("show");
+    }
+  }
+}
+function renderScalpingSignalReport(obj, meta) {
+  const R = $("result");
+  if (!obj) { R.innerHTML = `<div class="err">No signal came back.</div>`; return; }
+  if (obj.error) { R.innerHTML = `<div class="err">⚠️ ${esc(obj.error)}</div>`; return; }
+  const raw = String(obj.verdict || obj.signal || "NO TRADE").trim().toUpperCase();
+  let verdict = ["LONG", "SHORT", "NO TRADE"].includes(raw) ? raw : "NO TRADE";
+  let reason = String(obj.reason || "No clear confluence feedback was returned.").replace(/\s+/g, " ").trim().slice(0, 240);
+  let bracket = null;
+  if (verdict === "LONG" || verdict === "SHORT") {
+    const candidate = obj.entry_bracket;
+    const low = candidate && typeof candidate === "object" && !Array.isArray(candidate) ? Number(candidate.low) : NaN;
+    const high = candidate && typeof candidate === "object" && !Array.isArray(candidate) ? Number(candidate.high) : NaN;
+    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high > low) {
+      bracket = { low, high };
+    } else {
+      verdict = "NO TRADE";
+      reason = "No valid entry bracket was returned, so no signal is shown.";
+    }
+  }
+  const referencePrice = meta && meta.referencePrice != null && Number.isFinite(Number(meta.referencePrice))
+    ? Number(meta.referencePrice) : null;
+  const cls = verdict === "LONG" ? "v-long" : verdict === "SHORT" ? "v-short" : "v-none";
+  updateSignalPreview(verdict, reason, bracket, referencePrice);
+  const status = $("autoStatus");
+  const checked = new Date().toISOString().slice(11, 19) + " UTC";
+  if (status) status.textContent = `${meta && meta.automatic ? "Automatic check" : "Check"} complete · ${verdict} · ${checked}`;
+  if (meta && meta.automatic && (verdict === "LONG" || verdict === "SHORT")) {
+    const band = `${fmtPrice(bracket.low)}–${fmtPrice(bracket.high)}`;
+    toast(`Forex signal: ${verdict} · ${band} · ${currentProps && currentProps.display_name || currentSym || ""}`);
+  }
+  let html = "";
+  if (meta && meta.reused) html += `<div class="reuse">Reused a recent result for this unchanged chart.</div>`;
+  html += `<div class="verdict ${cls}"><div class="vmain"><div class="vtxt">${verdict}</div></div><div class="vmeta"><span class="vpill">${esc((currentProps && currentProps.display_name) || currentSym || "Forex pair")}</span><span class="vpill">M5 + M1 · Scalping</span></div></div>`;
+  if (bracket) {
+    const quoteLine = referencePrice === null ? "" : `<div class="entry-bracket-reference">Quote at check: ${esc(fmtPrice(referencePrice))}</div>`;
+    html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
+  }
+  html += `<div class="whyline"><b>Confluence feedback:</b> ${esc(reason)}</div>`;
+  html += `<div class="hint" style="margin-top:12px">Entry bracket is a reference zone. Execution and risk management remain with the trader.</div>`;
+  R.innerHTML = html;
+}
 function renderReport(obj, meta) {
+  if (mode === "scalping") return renderScalpingSignalReport(obj, meta);
+  return renderLegacyReport(obj, meta);
+}
+function renderLegacyReport(obj, meta) {
   const R = $("result");
   if (!obj) { R.innerHTML = `<div class="err">No report came back.</div>`; return; }
   if (obj.error) { R.innerHTML = `<div class="err">⚠️ ${esc(obj.error)}</div>`; return; }
@@ -202,7 +425,10 @@ $("topSettingsBtn").addEventListener("click", () => showTab("settings"));
 
 function setMode(m, fromUser) {
   if (!MODE_PLAN[m]) return;
+  if (fromUser && m !== "scalping") return;
   mode = m;
+  lastAutoM1Bucket = null;
+  queuedAutoCheck = false;
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
   localStorage.setItem("chartAgentMode", m);
   updateProps();
@@ -213,7 +439,9 @@ function setMode(m, fromUser) {
   const mt = $("modeNameText");
   if (mt) mt.textContent = MODE_PLAN[m].name;
   const h = $("analyzeHint");
-  if (h) h.innerHTML = `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
+  if (h) h.innerHTML = m === "scalping"
+    ? "Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens."
+    : `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
   if (fromUser) toast(MODE_PLAN[m].name + " mode · " + tfSummary(m));
 }
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode, true)));

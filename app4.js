@@ -2,8 +2,8 @@ window.addEventListener("resize", drawChart);
 
 /* ================= boot ================= */
 (function boot() {
-  const savedMode = localStorage.getItem("chartAgentMode");
-  if (savedMode && MODE_PLAN[savedMode]) mode = savedMode;
+  mode = "scalping";
+  localStorage.setItem("chartAgentMode", "scalping");
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   try {
     const prov = localStorage.getItem("chartAgentProvider");

@@ -454,6 +454,22 @@ function computeSlopeTrend(closedBars, lookback = 20) {
   return { D: 'none', label: 'FLAT', ...extra };
 }
 
+// Net close-to-close movement across exactly the latest three CLOSED candles.
+// The oldest and newest closes are compared; no minimum-size threshold is used.
+function computeThreeBarDisplacement(closedBars) {
+  if (!Array.isArray(closedBars) || closedBars.length < 3) {
+    return { available: false, from: null, to: null, net: null, direction: 'unknown' };
+  }
+  const bars = closedBars.slice(-3);
+  const from = Number(bars[0].close);
+  const to = Number(bars[2].close);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) {
+    return { available: false, from: null, to: null, net: null, direction: 'unknown' };
+  }
+  const net = to - from;
+  return { available: true, from, to, net, direction: net > 0 ? 'up' : net < 0 ? 'down' : 'flat' };
+}
+
 // The panel plan must be derived from MODE_PLAN so it can never drift from the
 // panels that are actually loaded and drawn. Keys are NUMERIC granularity
 // because barsByTf is keyed by granularity (300 = M5), not by label.
@@ -666,26 +682,9 @@ function formatFiveBarBlock(tf, candles, guard, D, trigger, buf) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    CONST, median, computeTR, avgRangeAt, bodyMedAt, bufAt,
+    CONST, median, computeTR, avgRangeAt, bodyMedAt, bufAt, computeThreeBarDisplacement,
     candleStats, bodyLed, obviousCandle, rawPivots, buildSwings, classifySwings,
     levelStatus, analyzePanel, knifeGuardAt, analyzeStructure,
     formatStructureBlock, formatFiveBarBlock,
   };
 }
-
-"use strict";
-/* ============================================================
-   Chart Agent v7 — dynamic multi-timeframe modes
-   Three setup modes, each fixing a panel set:
-     scalping  M15 context + M5 entry
-     intraday  H1 bias    + M15 entry
-     position  D1 trend   + H1 level + M15 timing
-   The app renders every panel, stitches them into ONE image and
-   sends that image with a prompt whose roles match the mode.
-   ============================================================ */
-
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-
-/* ================= MODE PLAN (the whole feature) ================= */
-const TF_LABEL = { 60: "M1", 300: "M5", 900: "M15", 3600: "H1", 86400: "D1" };

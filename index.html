@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Chart Agent — Chart → Trade Plan</title>
+<title>Chart Agent — Forex Scalping Signals</title>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <div class="brand-mark">📈</div>
     <div>
       <div class="brand-name">Chart Agent</div>
-      <div class="brand-sub">Chart → Trade Plan</div>
+      <div class="brand-sub">Forex scalping signals</div>
     </div>
   </div>
 
@@ -27,19 +27,19 @@
     <h4>System status</h4>
     <div class="status-row"><span class="dot on" id="dotServer"></span> AI engine <span class="st-sub" id="stServer">Ready</span></div>
     <div class="status-row"><span class="dot on" id="dotDeriv"></span> Live prices <span class="st-sub" id="stDeriv">Connected</span></div>
-    <div class="status-row"><span class="dot on"></span> Market class <span class="st-sub" id="stClass">Synthetic</span></div>
+    <div class="status-row"><span class="dot on"></span> Market focus <span class="st-sub" id="stClass">Forex only</span></div>
   </div>
-  <div class="side-foot">Deriv live feed · Pure price action · Slope trend detection</div>
+  <div class="side-foot">Live forex feed · M5 slope · M1 signal</div>
 </aside>
 
 <!-- ================= MAIN ================= -->
 <div class="main">
   <header class="topbar">
-    <div class="tb-title">Chart Agent <span>— chart → trade plan</span></div>
+    <div class="tb-title">Chart Agent <span>— forex scalping signals</span></div>
     <div class="tb-spacer"></div>
     <span class="chip"><span class="dot on"></span> AI <b>Ready</b></span>
     <span class="chip"><span class="dot on"></span> Prices <b>Live</b></span>
-    <span class="chip" id="classChip">Synthetic</span>
+    <span class="chip" id="classChip">Forex only</span>
     <button class="btn btn-sm" id="topSettingsBtn">⚙️ Settings</button>
   </header>
 
@@ -62,30 +62,30 @@
               <h2>📈 Live market</h2>
               <span class="live-pill"><span class="dot on"></span> Live</span>
               <span class="sp"></span>
-              <span class="hint" style="margin:0" id="derivStatus">Deriv feed connected</span>
+              <span class="hint" style="margin:0" id="derivStatus">Waiting for forex feed</span>
             </div>
 
             <div class="picker-row">
               <div>
-                <label for="inst">Market</label>
+                <label for="inst">Forex pair</label>
                 <select id="inst"></select>
               </div>
               <div>
-                <label>Panels sent to the model</label>
-                <div class="hint" id="panelPlan" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+                <label>Signal timeframes</label>
+                <div class="hint" id="panelPlan" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">Scalping · M5 + M1</div>
               </div>
             </div>
 
             <div class="price-hero">
               <div>
-                <div class="ph-sym" id="phSym">R_100</div>
-                <div class="ph-name" id="phName">Volatility 100 Index</div>
-                <div class="ph-price up" id="lastPrice">380.97</div>
+                <div class="ph-sym" id="phSym">EURUSD</div>
+                <div class="ph-name" id="phName">Forex pair</div>
+                <div class="ph-price up" id="lastPrice">—</div>
               </div>
               <div class="ph-meta">
-                <div id="tickTime">17:49:20 UTC</div>
-                <div class="ph-dir up" id="tickDir">▲ Up</div>
-                <div id="tickChange">+0.42%</div>
+                <div id="tickTime">—</div>
+                <div class="ph-dir" id="tickDir">—</div>
+                <div id="tickChange">—</div>
               </div>
             </div>
 
@@ -95,7 +95,7 @@
               <canvas id="liveChart" width="900" height="340"></canvas>
             </div>
             <div class="chart-legend">
-              <span style="margin-left:auto" id="structHint">Trend: <b style="color:#4ade80">UP</b></span>
+              <span style="margin-left:auto" id="structHint">M5 trend: —</span>
             </div>
 
             <div class="chart-actions">
@@ -111,28 +111,30 @@
             <div class="card-head"><h2>🎯 Analysis setup</h2></div>
             <div class="picker-row">
               <div>
-                <label for="symbol">Market</label>
+                <label for="symbol">Selected pair</label>
                 <input type="text" id="symbol" value="—" readonly title="Follows the market you pick on the left">
               </div>
               <div>
                 <label>Mode</label>
-                <div class="hint" id="modeNameText" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">—</div>
+                <div class="hint" id="modeNameText" style="margin:0;padding:8px 2px;font-weight:700;color:var(--text)">Scalping</div>
               </div>
             </div>
             <div class="field" style="margin-top:12px">
               <label>Setup mode</label>
               <div class="seg" id="modeSeg">
-                <button data-mode="scalping" title="M15 context · M5 entry">Scalping</button>
-                <button data-mode="intraday" class="on" title="H1 bias · M15 entry">Intraday</button>
-                <button data-mode="position" title="D1 trend · H1 level · M15 timing">Position</button>
+                <button data-mode="scalping" class="on" title="M5 slope · M1 signal">Scalping</button>
+                <button data-mode="intraday" disabled aria-disabled="true" title="Coming later">Intraday</button>
+                <button data-mode="position" disabled aria-disabled="true" title="Coming later">Position</button>
               </div>
             </div>
             <div class="field" style="margin-top:12px">
               <label for="notes">Notes <span style="text-transform:none;font-weight:500">(optional)</span></label>
-              <textarea id="notes" placeholder="Anything the analysis should consider…"></textarea>
+              <textarea id="notes" placeholder="Optional context for the forex setup…"></textarea>
             </div>
-            <button class="btn btn-primary btn-analyze" id="go">Analyze chart 🧠</button>
-            <div class="hint" id="analyzeHint">Live chart is ready — tap <b>Analyze</b> to generate a trade plan.</div>
+            <button class="btn btn-primary btn-analyze" id="go">Check now</button>
+            <div class="auto-status" id="autoStatus" role="status">Auto-checks will start when M1 data is ready.</div>
+            <div class="signal-preview" id="signalPreview"><div class="signal-preview-label">LATEST SIGNAL</div><div class="signal-preview-call" id="signalPreviewCall">WAITING</div><div class="signal-preview-reason" id="signalPreviewReason">The model will assess each new M1 candle.</div><div class="signal-preview-bracket" id="signalPreviewBracket" aria-live="polite"></div></div>
+            <div class="hint" id="analyzeHint">Automatic AI checks run on each new M1 candle while this page is open. Each check uses provider quota/credits, and the response may arrive after the candle opens.</div>
           </div>
         </div>
 
@@ -145,8 +147,8 @@
         <div class="card" id="result">
           <div class="placeholder" id="placeholder">
             <span class="ph-ico">📊</span>
-            Your analysis will appear here.<br>
-            Pick a market and a setup mode, then tap <b>Analyze</b>.
+            Your latest forex signal and confluence feedback will appear here.<br>
+            Automatic checks run on each new M1 candle while this page is open.
           </div>
         </div>
       </div>

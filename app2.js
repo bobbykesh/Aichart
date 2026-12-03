@@ -1,3 +1,42 @@
+function paintPanels(ctx, W, H, opts) {
+  const panels = panelsOf(mode);
+  const fs = Math.max(9, Math.round(W / 105));
+  ctx.fillStyle = "#0b0e14"; ctx.fillRect(0, 0, W, H);
+  const bannerH = Math.round(fs * 2.6);
+  const cls = classifyInstrument(currentProps ? currentProps.display_name : currentSym, currentProps);
+  const title = `${(currentProps && currentProps.display_name) || currentSym || "—"} · ${MODE_PLAN[mode].name} · ${tfSummary(mode)}`;
+  ctx.fillStyle = "#e6e9f0"; ctx.font = `bold ${Math.round(fs * 1.25)}px Inter, system-ui`;
+  ctx.textAlign = "left";
+  ctx.fillText(title, 10, Math.round(fs * 1.7));
+  ctx.fillStyle = "#8b93a7"; ctx.font = `${fs}px Inter, system-ui`;
+  const stamp = lastTick && lastTick.epoch
+    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC · " + fmtPrice(lastTick.quote)
+    : "waiting for ticks";
+  ctx.textAlign = "right";
+  ctx.fillText(`${cls} · ${stamp}`, W - 10, Math.round(fs * 1.7));
+  ctx.textAlign = "left";
+  const gap = Math.round(fs * 0.7);
+  const ph = Math.floor((H - bannerH - gap * (panels.length - 1)) / panels.length);
+  const slope = htfSlope();
+  panels.forEach((p, i) => {
+    const y = bannerH + i * (ph + gap);
+    drawPanel(ctx, 0, y, W, ph, p, { fs, cls });
+    // The HTF panel header states the app-computed slope trend, so the image
+    // the model receives carries the same direction as the STRUCTURE text.
+    panelHeader(ctx, 0, y, W, p, p.role === "HTF" ? `trend (slope): ${slope.label}` : "");
+  });
+}
+
+/* ================= screen chart ================= */
+// The single slope trend the UI reads: the legend under the chart and the
+// label drawn on the image sent to the model. analyzeStructure() computes the
+// same value from the same closed bars for the STRUCTURE line in the prompt.
+function htfSlope() {
+  const htf = panelsOf(mode)[0];
+  const raw = barsByTf[htf.tf] || [];
+  const closed = raw.length > 1 ? raw.slice(0, -1) : raw;
+  return { tf: htf.tf, ...computeSlopeTrend(closed, 20) };
+}
 function drawChart() {
   const cv = $("liveChart");
   if (!cv) return;
@@ -43,63 +82,61 @@ function derivSend(payload) {
   return payload.req_id;
 }
 function normalizeActiveSymbols(list) {
-  if (!Array.isArray(list)) return list;
+  if (!Array.isArray(list)) return [];
   list.forEach(s => {
     if (!s.symbol && s.underlying_symbol) {
       s.symbol = s.underlying_symbol;
       s.display_name = s.underlying_symbol_name || s.underlying_symbol;
-      s.market = s.market || s.underlying_symbol_type;
-      s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
     }
+    s.market = s.market || s.underlying_symbol_type || "";
+    if (s.is_tradable === undefined && s.exchange_is_open !== undefined)
+      s.is_tradable = s.exchange_is_open === 1 && !s.is_trading_suspended;
   });
-  return list;
+  return list.filter(isForexPair);
 }
-function groupOf(s) {
-  const m = String(s.market || "").toLowerCase(), sub = String(s.submarket || "").toLowerCase();
-  if (m.includes("synthetic")) return "Synthetics";
-  if (m.includes("forex")) return "Forex";
-  if (sub.includes("metal")) return "Metals";
-  if (m.includes("commodit")) return "Commodities";
-  if (m.includes("crypto")) return "Crypto";
-  if (m.indexOf("indices") === 0 || m.includes("index")) return "Indices";
-  if (m.includes("stock")) return "Stocks";
-  return "Other";
-}
+function groupOf(s) { return isForexPair(s) ? "Forex" : ""; }
 function buildMarketSelect() {
   const sel = $("inst");
-  if (!sel || !activeSymbols.length) return;
-  const prev = currentSym;
-  const buckets = {};
-  activeSymbols.forEach(s => { const k = groupOf(s); (buckets[k] = buckets[k] || []).push(s); });
+  if (!sel) return;
+  const pairs = activeSymbols.filter(isForexPair).sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
   sel.innerHTML = "";
-  ["Synthetics", "Forex", "Metals", "Indices", "Commodities", "Crypto", "Stocks", "Other"].forEach(k => {
-    const arr = (buckets[k] || []).sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
-    if (!arr.length) return;
-    const og = document.createElement("optgroup");
-    og.label = `${k} (${arr.length})`;
-    arr.slice(0, 120).forEach(s => {
-      const o = document.createElement("option");
-      o.value = s.symbol;
-      o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
-      og.appendChild(o);
-    });
-    sel.appendChild(og);
-  });
-  let pick = prev;
-  if (!pick || !activeSymbols.some(s => s.symbol === pick)) {
-    const syn = activeSymbols.filter(s => groupOf(s) === "Synthetics");
-    const vol = syn.find(s => /^R_100$/.test(s.symbol)) || syn.find(s => /volatility 100/i.test(s.display_name || "")) || syn[0];
-    pick = (vol || activeSymbols[0] || {}).symbol;
+  if (!pairs.length) {
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = "No forex pairs available";
+    empty.disabled = true;
+    empty.selected = true;
+    sel.appendChild(empty);
+    derivStatus("No forex pairs returned by the feed");
+    return;
   }
+  const og = document.createElement("optgroup");
+  og.label = `Forex pairs (${pairs.length})`;
+  pairs.slice(0, 120).forEach(s => {
+    const o = document.createElement("option");
+    o.value = s.symbol;
+    o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
+    og.appendChild(o);
+  });
+  sel.appendChild(og);
+  const prev = currentSym;
+  const defaultPair = pairs.find(s => /frxEURUSD/i.test(s.symbol || "") || /EUR\s*\/\s*USD/i.test(s.display_name || "")) || pairs[0];
+  const pick = pairs.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
   if (pick) { sel.value = pick; subscribeInstrument(pick); }
 }
 function subscribeInstrument(sym) {
   if (!sym) return;
+  const selected = activeSymbols.find(s => s.symbol === sym) || sym;
+  if (!isForexPair(selected)) { toast("Only forex pairs are available in this version."); return; }
   currentSym = sym;
   currentProps = activeSymbols.find(s => s.symbol === sym) || null;
   if (currentProps) inferDecimals(currentProps.last_price || 0);
   lastTick = null; prevQuote = null; openPrice = null;
   barsByTf = {}; pendingTf = {};
+  lastAutoM1Bucket = null;
+  queuedAutoCheck = false;
+  updateSignalPreview("WAITING", "The model will assess each new M1 candle.");
+  setAutoStatus("Waiting for the next closed M1 candle.");
   updateProps(); drawChart();
   if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
   if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
@@ -147,14 +184,20 @@ function onTick(tick, subscription) {
   if (subscription && subscription.id) tickSubId = subscription.id;
   if (currentSym && tick.symbol && tick.symbol !== currentSym) return;
   const q = +tick.quote;
+  const epoch = +tick.epoch;
+  const m1Bars = barsByTf[60] || [];
+  const priorM1Bucket = m1Bars.length ? m1Bars[m1Bars.length - 1].epoch : null;
+  const currentM1Bucket = Math.floor(epoch / 60) * 60;
+  const newM1Candle = priorM1Bucket != null && currentM1Bucket > priorM1Bucket;
   prevQuote = lastTick ? lastTick.quote : null;
   if (openPrice === null) openPrice = q;
-  lastTick = { quote: q, epoch: +tick.epoch };
+  lastTick = { quote: q, epoch };
   inferDecimals(tick.quote);
-  updateBar(q, +tick.epoch);
+  updateBar(q, epoch);
   updateHero();
   drawChart();
   updateProps();
+  if (newM1Candle) requestAutoCheck(currentM1Bucket);
 }
 function updateHero() {
   if (!lastTick) return;
@@ -183,9 +226,9 @@ function updateProps() {
   $("props").innerHTML = rows.map(([l, v]) => `<div><span class="l">${esc(l)}</span><span class="v">${esc(v)}</span></div>`).join("");
   $("phSym").textContent = currentSym || "—";
   $("phName").textContent = (p && p.display_name) || "—";
-  const nice = cls === "synthetic" ? "Synthetic" : "Real market · " + cls;
+  const nice = cls === "forex" ? "Forex pair" : "Not a forex pair";
   $("classChip").textContent = nice;
-  $("stClass").textContent = cls === "synthetic" ? "Synthetic" : "Real market";
+  $("stClass").textContent = cls === "forex" ? "Forex only" : "Unavailable";
   const fd = $("footDisc");
   if (fd) fd.textContent = CLASS_DISCLAIMER[cls] || CLASS_DISCLAIMER.unknown;
   const symInput = $("symbol");
@@ -302,18 +345,18 @@ function buildPriorReads() {
   });
   return out.join("\n");
 }
-function buildUserText() {
+function buildLegacyUserText() {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
   const cls = classifyInstrument(name, currentProps);
   const panels = panelsOf(mode);
   const lines = [];
   lines.push(`Mode: ${MODE_PLAN[mode].name} (${panels.map(p => panelLabel(p)).join(" | ")})`);
   lines.push(`Symbol/market: ${name}`);
-  lines.push(`Instrument class: ${cls}${cls === "synthetic" ? "" : " (real market)"}`);
+  lines.push(`Instrument class: ${cls === "forex" ? "spot forex" : cls}`);
   if (currentProps) {
     const det = [currentProps.market, currentProps.submarket].filter(Boolean).join(", ");
     if (det) lines.push(`Instrument detail (broker feed): market ${det}`);
-    if (cls !== "synthetic" && currentProps.is_tradable !== undefined)
+    if (cls === "forex" && currentProps.is_tradable !== undefined)
       lines.push(`Market status: ${currentProps.is_tradable ? "open" : "closed"}`);
   }
   if (lastTick) lines.push(`Live price: ${fmtPrice(lastTick.quote)} at ${new Date(lastTick.epoch * 1000).toISOString()} (for MARKET, entry.price must be this number; for BUY_LIMIT/SELL_LIMIT, use the resting level)`);
@@ -336,6 +379,55 @@ function buildUserText() {
     if (st && st.fiveBarText) lines.push("", st.fiveBarText);
   }
   return lines.join("\n") + buildPriorReads();
+}
+
+function closedBarsFor(tf) {
+  const raw = barsByTf[tf] || [];
+  // The final live bar is still forming. Only closed candles may confirm displacement.
+  return raw.length > 1 ? raw.slice(0, -1) : [];
+}
+function formatDisplacement(tf, data, direction) {
+  const label = TF_LABEL[tf] || String(tf);
+  if (!data.available) return `${label} last-three-closed-bar displacement: unavailable.`;
+  const aligned = direction === "up" || direction === "down"
+    ? data.direction === direction ? "aligned" : "not aligned"
+    : "no directional slope";
+  const net = (data.net > 0 ? "+" : "") + fmtPrice(data.net);
+  return `${label} last three CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} (${data.direction}; ${aligned} with M5 slope).`;
+}
+function buildScalpingUserText(automatic = false) {
+  const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
+  const slope = htfSlope();
+  const m5 = computeThreeBarDisplacement(closedBarsFor(300));
+  const m1 = computeThreeBarDisplacement(closedBarsFor(60));
+  const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
+  const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
+  const rawM1 = barsByTf[60] || [];
+  const formingM1 = rawM1.length > 1 ? rawM1[rawM1.length - 1] : null;
+  const closedM1 = closedBarsFor(60);
+  const spread = currentProps && Number(currentProps.spread) || 0;
+  const guard = closedM1.length > 1 && (slope.D === "up" || slope.D === "down")
+    ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
+    : { active: false, reasons: [], provisional: false };
+  window.__lastScalpMetrics = { slope, m5, m1, guard };
+  window.__lastStruct = { trend: slope, guard, plan: { htf: 300 } };
+  const lines = [
+    `Setup: Forex Scalping (${tfSummary("scalping")})`,
+    `Forex pair: ${name} (${currentSym || "symbol unavailable"})`,
+    `Broker market status: ${status}`,
+    `Live price at check: ${live}`,
+    automatic ? "Check timing: automatic request at the start of a new M1 candle; the AI response may arrive after its opening tick." : "Check timing: manual request; a valid signal is for the next M1 candle open.",
+    `M5 slope from closed M5 bars: ${slope.label} (normalized displacement ${Number(slope.netAtr || 0).toFixed(2)} ATR).`,
+    formatDisplacement(300, m5, slope.D),
+    formatDisplacement(60, m1, slope.D),
+    `Knife-guard warning (non-binding context): ${guard.active ? guard.reasons.join(", ") + (guard.provisional ? " (forming-bar warning)" : "") : "none"}.`
+  ];
+  const notes = $("notes") && $("notes").value.trim();
+  if (notes) lines.push(`Trader notes: ${notes}`);
+  return lines.join("\n");
+}
+function buildUserText(automatic = false) {
+  return mode === "scalping" ? buildScalpingUserText(automatic) : buildLegacyUserText();
 }
 
 /* ================= call the model ================= */
@@ -441,131 +533,25 @@ async function probeServer() {
     $("dotServer").className = "dot " + (ok ? "on" : "warn");
     $("stServer").textContent = ok ? "Ready" : "No key";
     $("modeMsg").innerHTML = ok
-      ? `✅ <span><b>Everything's ready</b> — pick a setup mode and tap <b>Analyze</b>.</span>`
-      : `⚠️ <span>Analysis isn't set up — the AI key is missing on the server.</span>`;
+      ? `✅ <span><b>Everything's ready</b> — automatic forex checks run on each new M1 candle while this page is open.</span>`
+      : `⚠️ <span>Automatic checks need an AI key. Add one in Settings.</span>`;
   } catch (_) {
     $("dotServer").className = "dot warn";
     $("stServer").textContent = "No key";
   }
 }
-async function analyze(fresh) {
-  const p = $("provider").value;
-  const isCustom = p === "custom";
-  const panels = panelsOf(mode);
-  if (panels.some(pp => !(barsByTf[pp.tf] || []).length)) { toast("Still loading candles…"); return; }
-  const localKey = $("apiKey").value.trim();
-  const model = isCustom ? ($("customModel").value.trim() || "default")
-    : ($("model").value.trim() || DEFAULT_MODEL[p]);
-  const hasKey = isCustom ? !!$("customUrl").value.trim()
-    : p === "openrouter" ? !!(serverKeys.openrouter || localKey) : !!(serverKeys.gemini || localKey);
-  if (!hasKey) { toast("Analysis isn't set up yet — add your key in Settings"); return; }
-
-  showTab("report");
-  const shot = buildComposite();
-  const cache = loadCache();
-  const fp = fingerprint(shot.b64);
-  if (!fresh && cache[fp] && Date.now() - cache[fp].ts < 30 * 60 * 1000) {
-    renderReport(cache[fp].obj, { reused: true, ts: cache[fp].ts });
-    toast("Reused the read from a few minutes ago");
+function setAutoStatus(message) {
+  const el = $("autoStatus");
+  if (el) el.textContent = message;
+}
+function requestAutoCheck(bucket) {
+  if (mode !== "scalping" || !currentSym || !Number.isFinite(bucket) || bucket <= 0) return;
+  if (bucket === lastAutoM1Bucket) return;
+  lastAutoM1Bucket = bucket;
+  if (analysisInFlight) {
+    queuedAutoCheck = true;
+    setAutoStatus("New M1 candle detected; the latest check is queued.");
     return;
   }
-  const asOf = lastTick && lastTick.epoch
-    ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
-    : "unknown time";
-  const sys = buildSystemPrompt(mode, currentSym, asOf);
-  const usr = "## TRADER CONTEXT\n" + buildUserText();
-  const full = sys + "\n\n" + usr;
-
-  $("result").innerHTML = `<div class="placeholder"><div class="spinner"></div>Reading ${panels.length} panels (${esc(tfSummary(mode))})…<br><span style="font-size:12.5px">${esc(MODE_PLAN[mode].name)} mode — HTF decides, LTF times</span></div>`;
-  $("go").disabled = true;
-
-  const once = async () => {
-    if (isCustom) return callCustom(sys, usr);
-    if (serverKeys[p]) {
-      const r = await fetch("/api/analyze", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: full, image: { b64: shot.b64, mime: shot.mime }, model, provider: p, symbolCode: currentSym || "" })
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
-      return d.text;
-    }
-    return p === "gemini" ? callGemini(localKey, model, full, shot) : callOpenRouter(localKey, model, sys, usr, shot);
-  };
-  const ask = async () => {
-    try { return await once(); }
-    catch (e) {
-      const msg = String(e.message || e);
-      const busy = /overloaded|429|503|502|500|exhausted|quota|rate|busy|unavailable|try again later/i.test(msg);
-      const permanent = /API key|401|402|403|404|400|not found|not valid|credits|spend/i.test(msg);
-      if (busy && !permanent) { await new Promise(r => setTimeout(r, 3000)); return once(); }
-      throw e;
-    }
-  };
-  try {
-    let text = await ask();
-    let obj = extractJson(text);
-    if (!obj) {
-      text = await ask();
-      obj = extractJson(text);
-    }
-    if (obj) {
-      pushHistory(obj, lastTick ? lastTick.quote : null);
-      renderReport(obj, null);
-      cache[fp] = { ts: Date.now(), obj };
-      saveCache(cache);
-      $("navBadgeReport").classList.add("show");
-    } else {
-      console.warn("unparsed model output:", text);
-      $("result").innerHTML = `<div class="err">The AI's reply couldn't be read — please try again.</div>`;
-    }
-  } catch (e) {
-    console.error(e);
-    const msg = String(e.message || e);
-    let help = "Something went wrong while analyzing. Please try again.";
-    if (/402|credit/i.test(msg)) help = "This model is out of credit — switch to a free model in Settings.";
-    else if (/403|spend limit/i.test(msg)) help = "This model is blocked by a spend limit — switch models in Settings.";
-    else if (/API key|401/i.test(msg)) help = "The AI key isn't working. Check it in Settings → Advanced.";
-    else if (/429|quota|rate/i.test(msg)) help = "It's busy right now — wait a minute and try again.";
-    else if (/503|502|500|overloaded/i.test(msg)) help = "The AI is overloaded right now — wait a minute and try again.";
-    else if (/fetch/i.test(msg)) help = "Couldn't reach the AI service. Check your connection and try again.";
-    $("result").innerHTML = `<div class="err">❌ ${esc(help)}</div>`;
-  } finally {
-    $("go").disabled = false;
-  }
-}
-async function callGemini(key, model, prompt, shot) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-  const mk = cfg => ({
-    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: shot.mime, data: shot.b64 } }] }],
-    ...(cfg ? { generationConfig: cfg } : {})
-  });
-  const post = cfg => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mk(cfg)) });
-  let res = await post({ temperature: 0.1, maxOutputTokens: 4096, responseMimeType: "application/json" });
-  if (res.status === 400) res = await post({ temperature: 0.1, maxOutputTokens: 4096 });
-  if (res.status === 400) res = await post(null);
-  const data = await res.json();
-  if (!res.ok) throw new Error((data.error && data.error.message) || ("HTTP " + res.status));
-  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-  const text = parts.map(x => x.text || "").join("");
-  if (!text) throw new Error("Empty response");
-  return text;
-}
-async function callOpenRouter(key, model, system, userText, shot) {
-  const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-    body: JSON.stringify({
-      model, temperature: 0.1,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: [{ type: "text", text: userText }, { type: "image_url", image_url: { url: shot.dataUrl } }] }
-      ]
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error((data.error && (data.error.message || JSON.stringify(data.error))) || ("HTTP " + res.status));
-  const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (!text) throw new Error("Empty response");
-  return text;
+  void analyze(true, { automatic: true });
 }
