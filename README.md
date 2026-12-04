@@ -17,15 +17,15 @@ A single-page chart monitor covering the real markets Deriv quotes. It displays 
   dollars and ounce precision, crypto notes 24/7 trading and thinner weekend liquidity, indices note cash
   sessions and point distances. Quote precision comes from the broker's `pip_size`, so Gold prints 2 decimals,
   Silver 4, BTC/USD 3, EUR/USD 5 and USD/JPY 3.
-- **The app supplies evidence; the model decides.** There is no app-computed trend, slope, momentum or range verdict any more. On every check the model receives:
-  - a composited chart image (M5 + M1 panels) for shape, wicks and rhythm, and
-  - the raw OHLC of every timeframe as closed bars — M5 (40), M1 (40), H1 (24) — with per-timeframe range, ATR(14) and the most recent turning points.
-- ATR is supplied **for scale only**. The prompt states explicitly that it must not be read as a direction.
-- The model works top-down (H1 context, M5 structure, M1 timing), must cite at least two specific prices from the OHLC tables in `trend_read` and `momentum`, and returns `NO TRADE` if it cannot. Most honest answers are `NO TRADE`.
-- The response carries its own structure read: `trend_read` (HTF structure with cited highs/lows, the price where that structure breaks, a one-line summary), `structure_notes`, `momentum`, plus `verdict`, `entry_bracket` and `confidence`. The report renders these as the model's read.
-- **Hard gates only:** a closed or suspended market blocks analysis entirely; a LONG/SHORT without a valid `entry_bracket` is downgraded to `NO TRADE`; the model may not output stops, targets, R:R or position size.
-- The panel under the chart is an **evidence panel**, not a readiness gate — it shows ATR per timeframe, range edges and where price sits in each range, and calls no model.
-- Tunable: `OHLC_BARS` sets how many closed bars each timeframe contributes.
+- **The app supplies bars. The model computes everything.** No trend, slope, momentum, range verdict, ATR, pivot list, swing point or level is calculated anywhere in the app. On every check the model receives:
+  - the raw OHLC of every timeframe as closed bars — **H1 (24 bars ≈ 1 day), M5 (96 bars ≈ 1 session), M1 (40 bars ≈ 40 min)** — time, open, high, low, close only, and
+  - a composited chart image for shape, wicks and rhythm.
+- The model finds its own pivots, states the rule it used, computes its own ATR, derives trend from its own pivots, and names the price where its structure breaks. It returns them in the response: `pivots[]`, `pivot_rule`, `atr`, `trend_read`.
+- The prompt requires **at least two pivots with concrete prices and times**, and requires `trend_read` and `momentum` to refer back to them. If it cannot find two defensible pivots it must return `NO TRADE`.
+- **Trend guard.** In a confirmed trend, price sitting at the extreme edge of the window is normal continuation, not exhaustion. The prompt forbids NO TRADE on "price is at the top/bottom of its range" or "looks extended" during a trend. Measured rationale: in strong H1 uptrends price sits in the top 20% of a 24-bar window **93%** of the time and of a 100-bar window **78%**; the next 24h is a coin flip (48-49%) either way, so an extension veto has no evidential basis at any window length.
+- **Hard gates only** — the things a model should not be allowed to override: a closed or suspended market blocks analysis; a LONG/SHORT without a valid `entry_bracket` is downgraded to `NO TRADE`; no stops, targets, R:R or position size may be returned.
+- The panel under the chart reports **payload facts only** (how many bars of each timeframe are being sent) and never a computed indicator.
+- Tunable: `OHLC_BARS` sets how many closed bars each timeframe contributes. Raising H1 is the cheapest way to give the model more structure to read.
 
 ## Layout
 

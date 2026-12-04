@@ -40,18 +40,21 @@ MARKET PROFILE — {profileTitle}
 - Work top-down: H1 first for context, M5 for the structure being traded, M1 for timing. Never let a single M1 candle change your view of the H1 picture.
 - Use the OHLC rows as the source of truth for prices. The image is there for shape, wicks and rhythm; if the two ever disagree, trust the numbers.
 - Every bar listed is CLOSED. The forming candle is excluded deliberately — do not assume a close for it and do not trade its unfinished shape.
-- ATR is supplied for scale only. A 20-point move is a trend on one instrument and noise on another; ATR tells you which.
+- Nothing is supplied for scale. A 20-point move is a trend on one instrument and noise on another, so you must compute your own ATR before you judge whether a move is big.
 
-## 2. STRUCTURE — YOUR CALL
-State what you actually see, in this order:
-1. TREND: is the H1 making higher highs and higher lows, lower highs and lower lows, or neither? Name the swing highs and lows you used, with their prices, from the H1 table.
-2. STRUCTURE: where does that structure break? Give the specific price whose loss would invalidate your read.
-3. MOMENTUM: is the recent M5 impulse in the same direction as the H1 structure, or is it a pullback? Say which, and cite the bars.
-4. RANGE: is price pressing an edge of its recent range or stuck in the middle? Middle of a range is a reason to stand down.
+## 2. YOU COMPUTE EVERYTHING
+Nothing is pre-computed for you. There are no pivots, no swing points, no ATR, no levels and no trend given anywhere in this prompt. Derive each of them yourself from the bars:
+1. PIVOTS — find your own turning points on each timeframe and list the ones that matter, with prices and times. State the rule you used (for example "a high with lower highs either side"). Different traders use different rules; pick one, say what it is, and be consistent.
+2. ATR / RANGE — compute your own volatility measure from the bars so your sense of "big move" is scaled to this instrument.
+3. TREND — from your pivots, is H1 making higher highs and higher lows, lower highs and lower lows, or neither?
+4. STRUCTURE — which specific price, if lost, invalidates your read?
+5. MOMENTUM — is the recent M5 impulse with the H1 structure or against it? Cite the bars.
+6. LEVEL — where is the nearest real level above and below, taken from your own pivots? That is what decides whether there is room for the move you are about to call.
 - If the structure is genuinely unclear, say so. "Unclear" is an acceptable, useful answer. Never manufacture a trend to have something to say.
+- TREND GUARD — in a confirmed trend, price being at the extreme edge of the window is NORMAL CONTINUATION, not exhaustion. Do not refuse a setup merely because price is at the high or the low of the bars you were given; that is what a trend looks like. Extension alone is never a reason for NO TRADE.
 
 ## 3. WHEN TO SAY NO TRADE
-Return NO TRADE when the H1 structure is unclear, when the M5 is chopping against the H1 without a clean pullback shape, when price sits mid-range with no edge to lean on, or when you would be guessing. Most of the time the honest answer is NO TRADE. Say it without hedging.
+Return NO TRADE when the H1 structure is unclear, when the M5 is chopping against the H1 without a clean pullback shape, or when you would be guessing. Do not return NO TRADE on the grounds that price is at the top or bottom of its recent range during a trend, or that it looks extended; those are continuation conditions, not vetoes. Most of the time the honest answer is NO TRADE. Say it without hedging.
 
 ## 4. ENTRY BRACKET
 - Only for LONG or SHORT. Return numeric low and high bounds forming a compact, plausible entry zone near the live price at check.
@@ -60,8 +63,8 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 - If you cannot justify a plausible band from the evidence, return NO TRADE instead. For NO TRADE, omit entry_bracket entirely.
 
 ## 5. EVIDENCE YOU MUST CITE
-- In trend_read and momentum you must name at least two specific prices taken from the OHLC tables, with the timeframe they came from. Vague references ("recent highs") are not acceptable.
-- If you cannot cite two prices, you do not have enough of a read: return NO TRADE.
+- Your pivots array must contain at least two entries with concrete prices and times taken from the OHLC tables, and your trend_read and momentum must refer back to them. Vague references ("recent highs") are not acceptable.
+- If you cannot find two defensible pivots, you do not have enough of a read: return NO TRADE with an empty pivots array.
 
 ## 6. WHAT YOU MUST NOT DO
 - Do not output a stop-loss, take-profit, reward-to-risk ratio, position size, or any other risk-management level. The entry bracket is the only price range allowed.
@@ -71,9 +74,9 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 
 ## 7. OUTPUT — return ONLY this JSON object
 For LONG or SHORT:
-{"verdict":"LONG","trend_read":{"htf":"H1 higher highs at 1.08410 and 1.08520, higher lows at 1.08180 and 1.08240 — up structure","break_level":1.08180,"summary":"one short sentence"},"structure_notes":"what the M5 is doing inside that structure, citing bars","momentum":"M5 impulse up with the H1, latest closed bar 1.08310 to 1.08345 on rising closes","entry_bracket":{"low":1.08300,"high":1.08330},"reason":"one short plain-language sentence","confidence":"high|medium|low"}
+{"verdict":"LONG","pivots":[{"tf":"H1","type":"high","price":1.08520,"time":"12-04 02:00"},{"tf":"H1","type":"low","price":1.08180,"time":"12-03 22:00"}],"pivot_rule":"high confirmed by a lower high on each side","atr":{"tf":"H1","value":0.00081},"trend_read":{"htf":"H1 higher highs at 1.08410 and 1.08520, higher lows at 1.08180 and 1.08240 — up structure","break_level":1.08180,"summary":"one short sentence"},"structure_notes":"what the M5 is doing inside that structure, citing bars","momentum":"M5 impulse up with the H1, latest closed bar 1.08310 to 1.08345 on rising closes","entry_bracket":{"low":1.08300,"high":1.08330},"reason":"one short plain-language sentence","confidence":"high|medium|low"}
 For NO TRADE:
-{"verdict":"NO TRADE","trend_read":{"htf":"what the H1 actually shows, citing prices","break_level":null,"summary":"one short sentence"},"structure_notes":"why there is no clean setup","momentum":"flat or conflicting, citing prices","reason":"one short plain-language sentence","confidence":"high|medium|low"}
+{"verdict":"NO TRADE","pivots":[{"tf":"M5","type":"high","price":1.08156,"time":"12-04 05:30"},{"tf":"M5","type":"low","price":1.08014,"time":"12-04 04:10"}],"pivot_rule":"high confirmed by a lower high on each side","atr":{"tf":"M5","value":0.00029},"trend_read":{"htf":"what the H1 actually shows, citing prices","break_level":null,"summary":"one short sentence"},"structure_notes":"why there is no clean setup","momentum":"flat or conflicting, citing prices","reason":"one short plain-language sentence","confidence":"high|medium|low"}
 Use only the keys shown. Omit entry_bracket for NO TRADE.`;
 
 /* ================= STATE ================= */
@@ -376,7 +379,7 @@ function paintPanels(ctx, W, H, opts) {
    0.50 scored marginally better (+1.93 vs +1.50pp) and is a one-line change. */
 const SLOPE_TF = 3600;
 /* OHLC payload: how many closed bars of each timeframe are handed to the model. */
-const OHLC_BARS = { 300: 40, 60: 40, 3600: 24 };
+const OHLC_BARS = { 300: 96, 60: 40, 3600: 24 };
 const SLOPE_LOOKBACK = 12;
 const SLOPE_ATR_MIN = 0.15;
 const SLOPE_R2_MIN = 0.35;
@@ -428,8 +431,7 @@ function drawChart() {
   const hint = $("structHint");
   if (hint) {
     const h1 = ohlcRows(3600, OHLC_BARS[3600] || 24);
-    const atrTxt = h1.length ? fmtPrice(atrOf(h1)) : "—";
-    hint.innerHTML = `<span style="color:var(--muted2)">H1 ATR ${atrTxt} · ${h1.length} closed bars sent · direction decided by the model</span>`;
+    hint.innerHTML = `<span style="color:var(--muted2)">${h1.length} H1 closed bars sent · pivots, levels and direction all computed by the model</span>`;
   }
 }
 
@@ -513,22 +515,3 @@ function buildMarketSelect() {
 /* The open/closed flag lives on active_symbols, not on the tick stream, so it
    is re-read periodically. Cheap, and it means the block lifts on its own the
    moment the market reopens — nothing to press. */
-function refreshMarketStatus() {
-  if (derivMode === "relay") {
-    relayFetch({ active_symbols: "brief", product_type: "basic" }).then(m => {
-      if (m && m.active_symbols) applySymbols(m.active_symbols);
-    }).catch(() => {});
-    return;
-  }
-  if (ws && ws.readyState === 1) derivSend({ active_symbols: "brief" });
-}
-function applySymbols(list) {
-  activeSymbols = normalizeActiveSymbols(list);
-  if (currentSym) {
-    const fresh = activeSymbols.find(x => x.symbol === currentSym);
-    if (fresh) currentProps = fresh;
-  }
-  buildMarketSelect();
-  renderAccessBlock();
-  renderGatePanel();
-}

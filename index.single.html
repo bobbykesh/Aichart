@@ -1598,18 +1598,21 @@ MARKET PROFILE — {profileTitle}
 - Work top-down: H1 first for context, M5 for the structure being traded, M1 for timing. Never let a single M1 candle change your view of the H1 picture.
 - Use the OHLC rows as the source of truth for prices. The image is there for shape, wicks and rhythm; if the two ever disagree, trust the numbers.
 - Every bar listed is CLOSED. The forming candle is excluded deliberately — do not assume a close for it and do not trade its unfinished shape.
-- ATR is supplied for scale only. A 20-point move is a trend on one instrument and noise on another; ATR tells you which.
+- Nothing is supplied for scale. A 20-point move is a trend on one instrument and noise on another, so you must compute your own ATR before you judge whether a move is big.
 
-## 2. STRUCTURE — YOUR CALL
-State what you actually see, in this order:
-1. TREND: is the H1 making higher highs and higher lows, lower highs and lower lows, or neither? Name the swing highs and lows you used, with their prices, from the H1 table.
-2. STRUCTURE: where does that structure break? Give the specific price whose loss would invalidate your read.
-3. MOMENTUM: is the recent M5 impulse in the same direction as the H1 structure, or is it a pullback? Say which, and cite the bars.
-4. RANGE: is price pressing an edge of its recent range or stuck in the middle? Middle of a range is a reason to stand down.
+## 2. YOU COMPUTE EVERYTHING
+Nothing is pre-computed for you. There are no pivots, no swing points, no ATR, no levels and no trend given anywhere in this prompt. Derive each of them yourself from the bars:
+1. PIVOTS — find your own turning points on each timeframe and list the ones that matter, with prices and times. State the rule you used (for example "a high with lower highs either side"). Different traders use different rules; pick one, say what it is, and be consistent.
+2. ATR / RANGE — compute your own volatility measure from the bars so your sense of "big move" is scaled to this instrument.
+3. TREND — from your pivots, is H1 making higher highs and higher lows, lower highs and lower lows, or neither?
+4. STRUCTURE — which specific price, if lost, invalidates your read?
+5. MOMENTUM — is the recent M5 impulse with the H1 structure or against it? Cite the bars.
+6. LEVEL — where is the nearest real level above and below, taken from your own pivots? That is what decides whether there is room for the move you are about to call.
 - If the structure is genuinely unclear, say so. "Unclear" is an acceptable, useful answer. Never manufacture a trend to have something to say.
+- TREND GUARD — in a confirmed trend, price being at the extreme edge of the window is NORMAL CONTINUATION, not exhaustion. Do not refuse a setup merely because price is at the high or the low of the bars you were given; that is what a trend looks like. Extension alone is never a reason for NO TRADE.
 
 ## 3. WHEN TO SAY NO TRADE
-Return NO TRADE when the H1 structure is unclear, when the M5 is chopping against the H1 without a clean pullback shape, when price sits mid-range with no edge to lean on, or when you would be guessing. Most of the time the honest answer is NO TRADE. Say it without hedging.
+Return NO TRADE when the H1 structure is unclear, when the M5 is chopping against the H1 without a clean pullback shape, or when you would be guessing. Do not return NO TRADE on the grounds that price is at the top or bottom of its recent range during a trend, or that it looks extended; those are continuation conditions, not vetoes. Most of the time the honest answer is NO TRADE. Say it without hedging.
 
 ## 4. ENTRY BRACKET
 - Only for LONG or SHORT. Return numeric low and high bounds forming a compact, plausible entry zone near the live price at check.
@@ -1618,8 +1621,8 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 - If you cannot justify a plausible band from the evidence, return NO TRADE instead. For NO TRADE, omit entry_bracket entirely.
 
 ## 5. EVIDENCE YOU MUST CITE
-- In trend_read and momentum you must name at least two specific prices taken from the OHLC tables, with the timeframe they came from. Vague references ("recent highs") are not acceptable.
-- If you cannot cite two prices, you do not have enough of a read: return NO TRADE.
+- Your pivots array must contain at least two entries with concrete prices and times taken from the OHLC tables, and your trend_read and momentum must refer back to them. Vague references ("recent highs") are not acceptable.
+- If you cannot find two defensible pivots, you do not have enough of a read: return NO TRADE with an empty pivots array.
 
 ## 6. WHAT YOU MUST NOT DO
 - Do not output a stop-loss, take-profit, reward-to-risk ratio, position size, or any other risk-management level. The entry bracket is the only price range allowed.
@@ -1629,9 +1632,9 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 
 ## 7. OUTPUT — return ONLY this JSON object
 For LONG or SHORT:
-{"verdict":"LONG","trend_read":{"htf":"H1 higher highs at 1.08410 and 1.08520, higher lows at 1.08180 and 1.08240 — up structure","break_level":1.08180,"summary":"one short sentence"},"structure_notes":"what the M5 is doing inside that structure, citing bars","momentum":"M5 impulse up with the H1, latest closed bar 1.08310 to 1.08345 on rising closes","entry_bracket":{"low":1.08300,"high":1.08330},"reason":"one short plain-language sentence","confidence":"high|medium|low"}
+{"verdict":"LONG","pivots":[{"tf":"H1","type":"high","price":1.08520,"time":"12-04 02:00"},{"tf":"H1","type":"low","price":1.08180,"time":"12-03 22:00"}],"pivot_rule":"high confirmed by a lower high on each side","atr":{"tf":"H1","value":0.00081},"trend_read":{"htf":"H1 higher highs at 1.08410 and 1.08520, higher lows at 1.08180 and 1.08240 — up structure","break_level":1.08180,"summary":"one short sentence"},"structure_notes":"what the M5 is doing inside that structure, citing bars","momentum":"M5 impulse up with the H1, latest closed bar 1.08310 to 1.08345 on rising closes","entry_bracket":{"low":1.08300,"high":1.08330},"reason":"one short plain-language sentence","confidence":"high|medium|low"}
 For NO TRADE:
-{"verdict":"NO TRADE","trend_read":{"htf":"what the H1 actually shows, citing prices","break_level":null,"summary":"one short sentence"},"structure_notes":"why there is no clean setup","momentum":"flat or conflicting, citing prices","reason":"one short plain-language sentence","confidence":"high|medium|low"}
+{"verdict":"NO TRADE","pivots":[{"tf":"M5","type":"high","price":1.08156,"time":"12-04 05:30"},{"tf":"M5","type":"low","price":1.08014,"time":"12-04 04:10"}],"pivot_rule":"high confirmed by a lower high on each side","atr":{"tf":"M5","value":0.00029},"trend_read":{"htf":"what the H1 actually shows, citing prices","break_level":null,"summary":"one short sentence"},"structure_notes":"why there is no clean setup","momentum":"flat or conflicting, citing prices","reason":"one short plain-language sentence","confidence":"high|medium|low"}
 Use only the keys shown. Omit entry_bracket for NO TRADE.`;
 
 /* ================= STATE ================= */
@@ -1934,7 +1937,7 @@ function paintPanels(ctx, W, H, opts) {
    0.50 scored marginally better (+1.93 vs +1.50pp) and is a one-line change. */
 const SLOPE_TF = 3600;
 /* OHLC payload: how many closed bars of each timeframe are handed to the model. */
-const OHLC_BARS = { 300: 40, 60: 40, 3600: 24 };
+const OHLC_BARS = { 300: 96, 60: 40, 3600: 24 };
 const SLOPE_LOOKBACK = 12;
 const SLOPE_ATR_MIN = 0.15;
 const SLOPE_R2_MIN = 0.35;
@@ -1986,8 +1989,7 @@ function drawChart() {
   const hint = $("structHint");
   if (hint) {
     const h1 = ohlcRows(3600, OHLC_BARS[3600] || 24);
-    const atrTxt = h1.length ? fmtPrice(atrOf(h1)) : "—";
-    hint.innerHTML = `<span style="color:var(--muted2)">H1 ATR ${atrTxt} · ${h1.length} closed bars sent · direction decided by the model</span>`;
+    hint.innerHTML = `<span style="color:var(--muted2)">${h1.length} H1 closed bars sent · pivots, levels and direction all computed by the model</span>`;
   }
 }
 
@@ -2233,22 +2235,15 @@ function renderGatePanel() {
     + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
   const rowsFor = (tf, limit) => ohlcRows(tf, limit);
   const r5 = rowsFor(300, OHLC_BARS[300]), r1 = rowsFor(60, OHLC_BARS[60]), rh = rowsFor(3600, OHLC_BARS[3600]);
-  const edge = rows => rows.length
-    ? `${fmtPrice(Math.min(...rows.map(b => b.low)))} – ${fmtPrice(Math.max(...rows.map(b => b.high)))}`
+  const span = rows => rows.length > 1
+    ? Math.round((rows[rows.length - 1].epoch - rows[0].epoch) / 3600) + "h of data"
     : "—";
-  const lastClose = rows => rows.length ? fmtPrice(rows[rows.length - 1].close) : "—";
-  const posIn = rows => {
-    if (!rows.length) return "—";
-    const hi = Math.max(...rows.map(b => b.high)), lo = Math.min(...rows.map(b => b.low));
-    const c = rows[rows.length - 1].close;
-    return hi > lo ? Math.round((c - lo) / (hi - lo) * 100) + "% of range" : "—";
-  };
+  const line = (label, rows) => rowF(label, `${rows.length} bars`, "", rows.length ? span(rows) + " · newest close " + fmtPrice(rows[rows.length - 1].close) : "loading");
   box.innerHTML = [
-    rowF("Volatility ATR(14)", `M5 ${fmtPrice(atrOf(r5))}`, "", `M1 ${fmtPrice(atrOf(r1))} · H1 ${fmtPrice(atrOf(rh))}`),
-    rowF("H1 range (" + rh.length + " bars)", edge(rh), "", "last close " + lastClose(rh) + " · " + posIn(rh)),
-    rowF("M5 range (" + r5.length + " bars)", edge(r5), "", "last close " + lastClose(r5) + " · " + posIn(r5)),
-    rowF("M1 range (" + r1.length + " bars)", edge(r1), "", "last close " + lastClose(r1) + " · " + posIn(r1)),
-    rowF("Analysis", "model decides", "", "The app supplies bars only — no trend, slope or momentum verdict is computed.")
+    line("H1 bars sent", rh),
+    line("M5 bars sent", r5),
+    line("M1 bars sent", r1),
+    rowF("Computed by the app", "nothing", "", "No ATR, pivots, swings, levels, trend or slope. Bars are the only input; every calculation is the model's.")
   ].join("");
   const preview = $("signalPreviewCall");
   if (preview && /SETUP READY/.test(preview.textContent || "")) preview.textContent = "WAITING";
@@ -2459,33 +2454,22 @@ function ohlcRows(tf, limit) {
 function fmtOhlcBlock(tf, rows) {
   const label = TF_LABEL[tf] || String(tf);
   if (!rows.length) return [label + ": no closed bars available."];
-  const atr = atrOf(rows);
-  let hi = -Infinity, lo = Infinity;
-  rows.forEach(b => { if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; });
   const span = rows[rows.length - 1].epoch - rows[0].epoch;
   const step = rows.length > 1 ? Math.round(span / (rows.length - 1) / 60) : 0;
   const p = v => Number(v).toFixed(decimals);
   const out = [];
-  out.push(`### ${label} — last ${rows.length} CLOSED bars (${step} min apart), oldest first`);
-  out.push(`range: high ${p(hi)} / low ${p(lo)} / ATR(14) ${p(atr)}   (${(rows.length - 1)} close-to-close steps)`);
+  out.push(`### ${label} — ${rows.length} closed bars, ${step} min apart, oldest first`);
   out.push("time | open | high | low | close");
-  rows.forEach((b, idx) => {
+  rows.forEach(b => {
     const t = new Date(b.epoch * 1000).toISOString().slice(5, 16).replace("T", " ");
     out.push(`${t} | ${p(b.open)} | ${p(b.high)} | ${p(b.low)} | ${p(b.close)}`);
   });
-  const piv = rawPivots(rows.map((b, i) => ({ ...b, i })), 2);
-  if (piv.length) {
-    const hh = piv.filter(x => x.type === 'H').slice(-5).map(x => p(x.price));
-    const ll = piv.filter(x => x.type === 'L').slice(-5).map(x => p(x.price));
-    out.push(`turning points, oldest first — highs: ${hh.length ? hh.join(", ") : "none"}`);
-    out.push(`turning points, oldest first — lows : ${ll.length ? ll.join(", ") : "none"}`);
-  }
   return out;
 }
 function buildOhlcContext() {
   const lines = [];
-  lines.push("## RAW OHLC — evidence for your own analysis");
-  lines.push("These are closed bars only; the forming bar is excluded on purpose. Compute your own structure, swings and levels from them. Nothing below is a judgement — it is data.");
+  lines.push("## RAW OHLC — the only market data you are given");
+  lines.push("Closed bars only; the forming bar is excluded on purpose. Nothing below is computed for you: no pivots, no swing points, no ATR, no levels, no trend. Every one of those is yours to work out from the bars.");
   fetchTfs().forEach(tf => {
     const rows = ohlcRows(tf, OHLC_BARS[tf] || 40);
     lines.push("");
@@ -2497,20 +2481,16 @@ function buildScalpingUserText(automatic = false) {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
   const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
   const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
-  const atr5 = atrOf(ohlcRows(300, 40));
-  const atr1 = atrOf(ohlcRows(60, 40));
-  const atrH1 = atrOf(ohlcRows(3600, 24));
-  const p = v => (v > 0 ? "+" : "") + Number(v).toFixed(decimals);
   const scalpCls = classifyInstrument(name, currentProps);
+  const h1Count = ohlcRows(3600, OHLC_BARS[3600] || 24).length;
   const lines = [
-    `Setup: Real-market Scalping (${tfSummary("scalping")}, direction read from H1)`,
+    `Setup: Real-market Scalping — timeframes M5 + M1, with ${h1Count} H1 bars for context`,
     `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
     `Quote precision: ${decimals} decimals (all prices you print must use it)`,
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
     "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
-    `Volatility for scale: ATR(14) — M5 ${p(atr5)}, M1 ${p(atr1)}, H1 ${p(atrH1)}. Use these to judge whether a move is large or small; do not read them as a direction.`,
-    "The app supplies no trend, slope, momentum or range verdict. Read the bars below and decide for yourself."
+    "Nothing is pre-computed. No trend, no slope, no pivots, no swing points, no ATR, no levels, no range verdict. The bars below are the entire input; all analysis is yours."
   ];
   const notes = $("notes") && $("notes").value.trim();
   if (notes) lines.push(`Trader notes: ${notes}`);
@@ -2912,6 +2892,17 @@ function renderScalpingSignalReport(obj, meta) {
     html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
   }
   // the model's own structure read — this replaced the app's computed gate
+  // the model's own pivots — the app computed none
+  if (Array.isArray(obj.pivots) && obj.pivots.length) {
+    const rows = obj.pivots.slice(0, 8).map(pv => {
+      const tf = pv && pv.tf ? esc(String(pv.tf)) : "";
+      const ty = pv && pv.type ? esc(String(pv.type)) : "";
+      const price = pv && Number.isFinite(Number(pv.price)) ? esc(fmtPrice(Number(pv.price))) : "—";
+      const when = pv && pv.time ? esc(String(pv.time)) : "";
+      return `<div class="model-read-row"><span class="mrk">${tf} ${ty}</span><span class="mrv">${price}${when ? " · " + when : ""}</span></div>`;
+    }).join("");
+    html += `<div class="model-read"><div class="model-read-head">Pivots found by the model${obj.pivot_rule ? " · " + esc(String(obj.pivot_rule).slice(0, 120)) : ""}</div>${rows}</div>`;
+  }
   const tr = (obj.trend_read && typeof obj.trend_read === "object") ? obj.trend_read : null;
   if (tr) {
     const bits = [];
@@ -2921,6 +2912,8 @@ function renderScalpingSignalReport(obj, meta) {
     if (tr.summary) bits.push(`<div class="model-read-row"><span class="mrk">Read</span><span class="mrv">${esc(String(tr.summary).slice(0, 200))}</span></div>`);
     if (obj.structure_notes) bits.push(`<div class="model-read-row"><span class="mrk">Structure</span><span class="mrv">${esc(String(obj.structure_notes).slice(0, 300))}</span></div>`);
     if (obj.momentum) bits.push(`<div class="model-read-row"><span class="mrk">Momentum</span><span class="mrv">${esc(String(obj.momentum).slice(0, 300))}</span></div>`);
+    if (obj.atr && Number.isFinite(Number(obj.atr.value)))
+      bits.push(`<div class="model-read-row"><span class="mrk">ATR (model's)</span><span class="mrv">${esc(fmtPrice(Number(obj.atr.value)))}${obj.atr.tf ? " on " + esc(String(obj.atr.tf)) : ""}</span></div>`);
     if (obj.confidence) bits.push(`<div class="model-read-row"><span class="mrk">Confidence</span><span class="mrv">${esc(String(obj.confidence))}</span></div>`);
     html += `<div class="model-read"><div class="model-read-head">Model's structure read</div>${bits.join("")}</div>`;
   }

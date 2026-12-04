@@ -1,3 +1,22 @@
+function refreshMarketStatus() {
+  if (derivMode === "relay") {
+    relayFetch({ active_symbols: "brief", product_type: "basic" }).then(m => {
+      if (m && m.active_symbols) applySymbols(m.active_symbols);
+    }).catch(() => {});
+    return;
+  }
+  if (ws && ws.readyState === 1) derivSend({ active_symbols: "brief" });
+}
+function applySymbols(list) {
+  activeSymbols = normalizeActiveSymbols(list);
+  if (currentSym) {
+    const fresh = activeSymbols.find(x => x.symbol === currentSym);
+    if (fresh) currentProps = fresh;
+  }
+  buildMarketSelect();
+  renderAccessBlock();
+  renderGatePanel();
+}
 function subscribeInstrument(sym) {
   if (!sym) return;
   const selected = activeSymbols.find(s => s.symbol === sym) || sym;
@@ -141,22 +160,15 @@ function renderGatePanel() {
     + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
   const rowsFor = (tf, limit) => ohlcRows(tf, limit);
   const r5 = rowsFor(300, OHLC_BARS[300]), r1 = rowsFor(60, OHLC_BARS[60]), rh = rowsFor(3600, OHLC_BARS[3600]);
-  const edge = rows => rows.length
-    ? `${fmtPrice(Math.min(...rows.map(b => b.low)))} – ${fmtPrice(Math.max(...rows.map(b => b.high)))}`
+  const span = rows => rows.length > 1
+    ? Math.round((rows[rows.length - 1].epoch - rows[0].epoch) / 3600) + "h of data"
     : "—";
-  const lastClose = rows => rows.length ? fmtPrice(rows[rows.length - 1].close) : "—";
-  const posIn = rows => {
-    if (!rows.length) return "—";
-    const hi = Math.max(...rows.map(b => b.high)), lo = Math.min(...rows.map(b => b.low));
-    const c = rows[rows.length - 1].close;
-    return hi > lo ? Math.round((c - lo) / (hi - lo) * 100) + "% of range" : "—";
-  };
+  const line = (label, rows) => rowF(label, `${rows.length} bars`, "", rows.length ? span(rows) + " · newest close " + fmtPrice(rows[rows.length - 1].close) : "loading");
   box.innerHTML = [
-    rowF("Volatility ATR(14)", `M5 ${fmtPrice(atrOf(r5))}`, "", `M1 ${fmtPrice(atrOf(r1))} · H1 ${fmtPrice(atrOf(rh))}`),
-    rowF("H1 range (" + rh.length + " bars)", edge(rh), "", "last close " + lastClose(rh) + " · " + posIn(rh)),
-    rowF("M5 range (" + r5.length + " bars)", edge(r5), "", "last close " + lastClose(r5) + " · " + posIn(r5)),
-    rowF("M1 range (" + r1.length + " bars)", edge(r1), "", "last close " + lastClose(r1) + " · " + posIn(r1)),
-    rowF("Analysis", "model decides", "", "The app supplies bars only — no trend, slope or momentum verdict is computed.")
+    line("H1 bars sent", rh),
+    line("M5 bars sent", r5),
+    line("M1 bars sent", r1),
+    rowF("Computed by the app", "nothing", "", "No ATR, pivots, swings, levels, trend or slope. Bars are the only input; every calculation is the model's.")
   ].join("");
   const preview = $("signalPreviewCall");
   if (preview && /SETUP READY/.test(preview.textContent || "")) preview.textContent = "WAITING";
@@ -367,33 +379,22 @@ function ohlcRows(tf, limit) {
 function fmtOhlcBlock(tf, rows) {
   const label = TF_LABEL[tf] || String(tf);
   if (!rows.length) return [label + ": no closed bars available."];
-  const atr = atrOf(rows);
-  let hi = -Infinity, lo = Infinity;
-  rows.forEach(b => { if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; });
   const span = rows[rows.length - 1].epoch - rows[0].epoch;
   const step = rows.length > 1 ? Math.round(span / (rows.length - 1) / 60) : 0;
   const p = v => Number(v).toFixed(decimals);
   const out = [];
-  out.push(`### ${label} — last ${rows.length} CLOSED bars (${step} min apart), oldest first`);
-  out.push(`range: high ${p(hi)} / low ${p(lo)} / ATR(14) ${p(atr)}   (${(rows.length - 1)} close-to-close steps)`);
+  out.push(`### ${label} — ${rows.length} closed bars, ${step} min apart, oldest first`);
   out.push("time | open | high | low | close");
-  rows.forEach((b, idx) => {
+  rows.forEach(b => {
     const t = new Date(b.epoch * 1000).toISOString().slice(5, 16).replace("T", " ");
     out.push(`${t} | ${p(b.open)} | ${p(b.high)} | ${p(b.low)} | ${p(b.close)}`);
   });
-  const piv = rawPivots(rows.map((b, i) => ({ ...b, i })), 2);
-  if (piv.length) {
-    const hh = piv.filter(x => x.type === 'H').slice(-5).map(x => p(x.price));
-    const ll = piv.filter(x => x.type === 'L').slice(-5).map(x => p(x.price));
-    out.push(`turning points, oldest first — highs: ${hh.length ? hh.join(", ") : "none"}`);
-    out.push(`turning points, oldest first — lows : ${ll.length ? ll.join(", ") : "none"}`);
-  }
   return out;
 }
 function buildOhlcContext() {
   const lines = [];
-  lines.push("## RAW OHLC — evidence for your own analysis");
-  lines.push("These are closed bars only; the forming bar is excluded on purpose. Compute your own structure, swings and levels from them. Nothing below is a judgement — it is data.");
+  lines.push("## RAW OHLC — the only market data you are given");
+  lines.push("Closed bars only; the forming bar is excluded on purpose. Nothing below is computed for you: no pivots, no swing points, no ATR, no levels, no trend. Every one of those is yours to work out from the bars.");
   fetchTfs().forEach(tf => {
     const rows = ohlcRows(tf, OHLC_BARS[tf] || 40);
     lines.push("");
@@ -405,20 +406,16 @@ function buildScalpingUserText(automatic = false) {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
   const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
   const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
-  const atr5 = atrOf(ohlcRows(300, 40));
-  const atr1 = atrOf(ohlcRows(60, 40));
-  const atrH1 = atrOf(ohlcRows(3600, 24));
-  const p = v => (v > 0 ? "+" : "") + Number(v).toFixed(decimals);
   const scalpCls = classifyInstrument(name, currentProps);
+  const h1Count = ohlcRows(3600, OHLC_BARS[3600] || 24).length;
   const lines = [
-    `Setup: Real-market Scalping (${tfSummary("scalping")}, direction read from H1)`,
+    `Setup: Real-market Scalping — timeframes M5 + M1, with ${h1Count} H1 bars for context`,
     `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
     `Quote precision: ${decimals} decimals (all prices you print must use it)`,
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
     "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
-    `Volatility for scale: ATR(14) — M5 ${p(atr5)}, M1 ${p(atr1)}, H1 ${p(atrH1)}. Use these to judge whether a move is large or small; do not read them as a direction.`,
-    "The app supplies no trend, slope, momentum or range verdict. Read the bars below and decide for yourself."
+    "Nothing is pre-computed. No trend, no slope, no pivots, no swing points, no ATR, no levels, no range verdict. The bars below are the entire input; all analysis is yours."
   ];
   const notes = $("notes") && $("notes").value.trim();
   if (notes) lines.push(`Trader notes: ${notes}`);

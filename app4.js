@@ -271,6 +271,17 @@ function renderScalpingSignalReport(obj, meta) {
     html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
   }
   // the model's own structure read — this replaced the app's computed gate
+  // the model's own pivots — the app computed none
+  if (Array.isArray(obj.pivots) && obj.pivots.length) {
+    const rows = obj.pivots.slice(0, 8).map(pv => {
+      const tf = pv && pv.tf ? esc(String(pv.tf)) : "";
+      const ty = pv && pv.type ? esc(String(pv.type)) : "";
+      const price = pv && Number.isFinite(Number(pv.price)) ? esc(fmtPrice(Number(pv.price))) : "—";
+      const when = pv && pv.time ? esc(String(pv.time)) : "";
+      return `<div class="model-read-row"><span class="mrk">${tf} ${ty}</span><span class="mrv">${price}${when ? " · " + when : ""}</span></div>`;
+    }).join("");
+    html += `<div class="model-read"><div class="model-read-head">Pivots found by the model${obj.pivot_rule ? " · " + esc(String(obj.pivot_rule).slice(0, 120)) : ""}</div>${rows}</div>`;
+  }
   const tr = (obj.trend_read && typeof obj.trend_read === "object") ? obj.trend_read : null;
   if (tr) {
     const bits = [];
@@ -280,6 +291,8 @@ function renderScalpingSignalReport(obj, meta) {
     if (tr.summary) bits.push(`<div class="model-read-row"><span class="mrk">Read</span><span class="mrv">${esc(String(tr.summary).slice(0, 200))}</span></div>`);
     if (obj.structure_notes) bits.push(`<div class="model-read-row"><span class="mrk">Structure</span><span class="mrv">${esc(String(obj.structure_notes).slice(0, 300))}</span></div>`);
     if (obj.momentum) bits.push(`<div class="model-read-row"><span class="mrk">Momentum</span><span class="mrv">${esc(String(obj.momentum).slice(0, 300))}</span></div>`);
+    if (obj.atr && Number.isFinite(Number(obj.atr.value)))
+      bits.push(`<div class="model-read-row"><span class="mrk">ATR (model's)</span><span class="mrv">${esc(fmtPrice(Number(obj.atr.value)))}${obj.atr.tf ? " on " + esc(String(obj.atr.tf)) : ""}</span></div>`);
     if (obj.confidence) bits.push(`<div class="model-read-row"><span class="mrk">Confidence</span><span class="mrv">${esc(String(obj.confidence))}</span></div>`);
     html += `<div class="model-read"><div class="model-read-head">Model's structure read</div>${bits.join("")}</div>`;
   }
@@ -440,28 +453,4 @@ function showTab(name) {
 }
 document.querySelectorAll(".nav-btn, .mobile-tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 $("topSettingsBtn").addEventListener("click", () => showTab("settings"));
-
-function setMode(m, fromUser) {
-  if (!MODE_PLAN[m]) return;
-  if (fromUser && m !== "scalping") return;
-  mode = m;
-  lastAutoM1Bucket = null;
-  queuedAutoCheck = false;
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
-  localStorage.setItem("chartAgentMode", m);
-  updateProps();
-  barsByTf = {}; pendingTf = {};
-  drawChart();
-  renderGatePanel();
-  if (derivMode === "relay") relayCandles();
-  else if (ws && ws.readyState === 1) fetchPanels();
-  const mt = $("modeNameText");
-  if (mt) mt.textContent = MODE_PLAN[m].name;
-  const h = $("analyzeHint");
-  if (h) h.innerHTML = m === "scalping"
-    ? "Nothing is sent to the AI until you press Check now. The readiness panel above updates live and costs no quota."
-    : `${esc(MODE_PLAN[m].name)} mode — ${esc(tfSummary(m))}. HTF decides, LTF times.`;
-  if (fromUser) toast(MODE_PLAN[m].name + " mode · " + tfSummary(m));
-}
-document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode, true)));
 
