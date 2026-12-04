@@ -197,6 +197,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     CONST, median, computeTR, avgRangeAt, bodyMedAt, bufAt, computeThreeBarDisplacement,
     computeFiveBarDisplacement, atrOf, scalpingGate, displacementAlignment, DISPLACEMENT_BARS, DISPLACEMENT_ATR_MIN,
+    SLOPE_TF, SLOPE_LOOKBACK, SLOPE_ATR_MIN, SLOPE_R2_MIN,
     candleStats, bodyLed, obviousCandle, rawPivots, buildSwings, classifySwings,
     levelStatus, analyzePanel, knifeGuardAt, analyzeStructure,
     formatStructureBlock, formatFiveBarBlock,
@@ -235,7 +236,7 @@ const MODE_PLAN = {
   ]}
 };
 const MODE_ROLE_TEXT = {
-  scalping: `M5 slope sets direction. The last three closed M5 bars and last three closed M1 bars must each have net close-to-close displacement with that direction. The model reviews the chart for viability; no stop, target, or reward-to-risk is requested.`,
+  scalping: `H1 slope sets direction. The last five closed M5 bars and the last five closed M1 bars must each have net close-to-close displacement with that direction, measured against each timeframe's own ATR. The model reviews the chart for viability; no stop, target, or reward-to-risk is requested.`,
   intraday: `- HTF panel (H1): the app has already computed the H1 slope trend and put it in the STRUCTURE block. That is the bias — use it as given, never re-derive it. This panel also marks major session levels.
 - LTF panel (M15): marks the level where price must be reacting.
 - TIMING panel (M5): trigger only — closed M5 candle break/reclaim in the H1 direction.

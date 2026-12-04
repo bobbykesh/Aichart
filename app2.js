@@ -37,7 +37,9 @@ MARKET PROFILE — {profileTitle}
 {profileBlock}
 
 REQUIRED CONDITIONS
-- Use the supplied M5 slope as the direction: UP allows LONG only; DOWN allows SHORT only; FLAT means NO TRADE. Do not use swing highs or lows to choose direction.
+- Use the supplied H1 direction state as the direction: UP allows LONG only; DOWN allows SHORT only; RANGE means NO TRADE. Do not use swing highs or lows to choose direction, and do not re-derive direction from the M5 or M1 panels.
+- The state already accounts for trend fit (R²). A steep slope through a zig-zag is reported as RANGE, and RANGE is not something to talk yourself out of.
+- The M5 panel is timing, not direction. A short M5 pullback inside an H1 direction is normal and is not a reason to flip or to refuse the setup.
 - Compare the oldest and newest closes across the last FIVE CLOSED M5 candles. Divide that net movement by M5 ATR(14): UP at +0.25 ATR or more, DOWN at -0.25 ATR or less, FLAT in between. Apply the identical five-closed-candle, ATR-normalised check to M1.
 - The M5 reading is the gate. It must align with the slope; if it is against the slope, or inside the noise band, return NO TRADE.
 - The M1 reading is timing. If it aligns, the setup is clean. If it sits inside the noise band, timing is neutral and the setup may still stand. If it is against the slope by 0.25 ATR or more, return NO TRADE.
@@ -55,7 +57,7 @@ ENTRY BRACKET
 CONFLUENCE
 - Consider M5/M1 price action, nearby support or resistance, and recent swing structure as evidence about setup quality. The M5 slope and both displacement checks are required; nearby levels and swing structure are supporting evidence, not a checklist. Do not reject a setup only because one supporting clue is absent. A clear opposing level or conflicting price action may still make the setup not viable.
 - The supplied knife-guard warning is context only. It is not an automatic veto.
-- Use swing structure only as confluence, never to override the M5 slope.
+- Use swing structure only as confluence, never to override the H1 direction.
 
 Do not output a single entry price, stop-loss, take-profit, reward-to-risk, position size, or other risk-management level. The entry bracket is the only price range allowed. Do not turn supporting clues into extra mandatory rules.
 
@@ -349,11 +351,54 @@ function paintPanels(ctx, W, H, opts) {
 // The single slope trend the UI reads: the legend under the chart and the
 // label drawn on the image sent to the model. analyzeStructure() computes the
 // same value from the same closed bars for the STRUCTURE line in the prompt.
+/* ================= DIRECTION ENGINE — H1 + trend quality =================
+   Direction comes from the H1 slope, never from the M5/M1 panels that time the
+   entry. Three checks have to agree before a direction is declared:
+     1. slope      — a 12-bar least-squares regression on closed H1 closes,
+                     normalised by ATR so it reads the same on gold and on EUR/USD
+     2. trend fit  — R² of that same line. A steep slope through a zig-zag is not
+                     a trend; this rejects it
+     3. state      — UP / DOWN / RANGE. RANGE means there is no clean trend and
+                     the app will not take a side
+   Measured on 20 markets of H1 history: 12 bars @ ±0.15 ATR with R² >= 0.35 held
+   a small positive edge (51.5% against a 1-ATR barrier) and cut the bars that
+   pass the gate from 80% to 60% versus a plain slope test, so it spends fewer
+   checks on charts that are going nowhere. The R² floor is the judgement call —
+   0.50 scored marginally better (+1.93 vs +1.50pp) and is a one-line change. */
+const SLOPE_TF = 3600;
+const SLOPE_LOOKBACK = 12;
+const SLOPE_ATR_MIN = 0.15;
+const SLOPE_R2_MIN = 0.35;
 function htfSlope() {
-  const htf = panelsOf(mode)[0];
-  const raw = barsByTf[htf.tf] || [];
+  const raw = barsByTf[SLOPE_TF] || [];
   const closed = raw.length > 1 ? raw.slice(0, -1) : raw;
-  return { tf: htf.tf, ...computeSlopeTrend(closed, 20) };
+  if (!closed.length) {
+    return { tf: SLOPE_TF, D: "none", label: "RANGE", state: "RANGE", netAtr: 0, r2: 0, pos: null, confidence: 0, hi: null, lo: null };
+  }
+  const ct = computeSlopeTrend(closed, SLOPE_LOOKBACK, SLOPE_ATR_MIN, SLOPE_R2_MIN);
+  const win = closed.slice(-SLOPE_LOOKBACK);
+  let hi = -Infinity, lo = Infinity;
+  win.forEach(b => { if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; });
+  const last = Number(closed[closed.length - 1].close);
+  const pos = hi > lo ? (last - lo) / (hi - lo) : 0.5;
+  const state = ct.D === "up" ? "UP" : ct.D === "down" ? "DOWN" : "RANGE";
+  // Confidence is slope strength MULTIPLIED by fit, not added to it, so a flat,
+  // poorly-fitted chart cannot score well just because one bar was large.
+  const strength = Math.min(1, Math.abs(Number(ct.netAtr) || 0) / (SLOPE_ATR_MIN * 3));
+  const confidence = state === "RANGE" ? strength * (ct.r2 || 0) * 0.5 : strength * (ct.r2 || 0);
+  return {
+    tf: SLOPE_TF, ...ct, state,
+    label: state === "RANGE" ? "RANGE" : ct.label,
+    pos: +pos.toFixed(2), confidence: +confidence.toFixed(2),
+    hi: +hi.toFixed(8), lo: +lo.toFixed(8)
+  };
+}
+/* The H1 series is not one of the scalping panels, so it is fetched alongside
+   them purely to feed the slope. */
+function fetchTfs() {
+  const tfs = panelsOf(mode).map(p => p.tf);
+  if (tfs.indexOf(SLOPE_TF) === -1) tfs.push(SLOPE_TF);
+  return tfs;
 }
 function drawChart() {
   const cv = $("liveChart");
@@ -372,7 +417,7 @@ function drawChart() {
   const hint = $("structHint");
   if (hint) {
     const col = slopeInfo.D === "up" ? "#4ade80" : slopeInfo.D === "down" ? "#f87171" : "#a5b0c5";
-    hint.innerHTML = `${TF_LABEL[slopeInfo.tf]} trend (slope): <b style="color:${col}">${esc(slopeInfo.label)}</b>`;
+    hint.innerHTML = `Direction · ${TF_LABEL[SLOPE_TF]}: <b style="color:${col}">${esc(slopeInfo.state || slopeInfo.label)}</b> <span style="color:var(--muted2)">R² ${Number(slopeInfo.r2 || 0).toFixed(2)} · entry timed on M5 + M1</span>`;
   }
 }
 
@@ -494,60 +539,4 @@ function subscribeInstrument(sym) {
   if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
   fetchPanels();
   derivSend({ ticks: sym, subscribe: 1 });
-}
-function fetchPanels() {
-  if (!currentSym || !ws || ws.readyState !== 1) return;
-  panelsOf(mode).forEach(p => {
-    const rid = derivSend({ ticks_history: currentSym, count: 200, granularity: p.tf, style: "candles", end: "latest" });
-    pendingTf[rid] = p.tf;
-  });
-}
-function onCandles(m) {
-  const tf = m.req_id != null ? pendingTf[m.req_id] : null;
-  if (!tf) return;
-  delete pendingTf[m.req_id];
-  barsByTf[tf] = (m.candles || []).map(c => ({
-    epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close
-  }));
-  const ready = panelsOf(mode).every(p => (barsByTf[p.tf] || []).length);
-  if (ready) derivStatus(`Live · ${MODE_PLAN[mode].name} (${tfSummary(mode)})`);
-  drawChart();
-}
-function updateBar(q, epoch) {
-  panelsOf(mode).forEach(p => {
-    const arr = barsByTf[p.tf];
-    if (!arr || !arr.length) return;
-    const bucket = Math.floor(epoch / p.tf) * p.tf;
-    const last = arr[arr.length - 1];
-    if (bucket === last.epoch) {
-      last.close = q;
-      last.high = Math.max(last.high, q);
-      last.low = Math.min(last.low, q);
-    } else if (bucket > last.epoch) {
-      // a new candle starts at the previous close: its low must come from that
-      // close, not from the previous candle's low (which can be far below it)
-      arr.push({ epoch: bucket, open: last.close, high: Math.max(last.close, q), low: Math.min(last.close, q), close: q });
-      if (arr.length > 200) arr.shift();
-    }
-  });
-}
-function onTick(tick, subscription) {
-  if (subscription && subscription.id) tickSubId = subscription.id;
-  if (currentSym && tick.symbol && tick.symbol !== currentSym) return;
-  const q = +tick.quote;
-  const epoch = +tick.epoch;
-  const m1Bars = barsByTf[60] || [];
-  const priorM1Bucket = m1Bars.length ? m1Bars[m1Bars.length - 1].epoch : null;
-  const currentM1Bucket = Math.floor(epoch / 60) * 60;
-  const newM1Candle = priorM1Bucket != null && currentM1Bucket > priorM1Bucket;
-  prevQuote = lastTick ? lastTick.quote : null;
-  if (openPrice === null) openPrice = q;
-  lastTick = { quote: q, epoch };
-  inferDecimals(tick.quote);
-  updateBar(q, epoch);
-  updateHero();
-  drawChart();
-  updateProps();
-  // no auto-check on a new M1 candle — the readiness panel is refreshed instead
-  if (newM1Candle || !lastGatePaint || Date.now() - lastGatePaint > 2000) renderGatePanel();
 }

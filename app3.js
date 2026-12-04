@@ -1,3 +1,59 @@
+function fetchPanels() {
+  if (!currentSym || !ws || ws.readyState !== 1) return;
+  fetchTfs().forEach(tf => {
+    const rid = derivSend({ ticks_history: currentSym, count: 200, granularity: tf, style: "candles", end: "latest" });
+    pendingTf[rid] = tf;
+  });
+}
+function onCandles(m) {
+  const tf = m.req_id != null ? pendingTf[m.req_id] : null;
+  if (!tf) return;
+  delete pendingTf[m.req_id];
+  barsByTf[tf] = (m.candles || []).map(c => ({
+    epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close
+  }));
+  const ready = panelsOf(mode).every(p => (barsByTf[p.tf] || []).length);
+  if (ready) derivStatus(`Live · ${MODE_PLAN[mode].name} (${tfSummary(mode)})`);
+  drawChart();
+}
+function updateBar(q, epoch) {
+  panelsOf(mode).forEach(p => {
+    const arr = barsByTf[p.tf];
+    if (!arr || !arr.length) return;
+    const bucket = Math.floor(epoch / p.tf) * p.tf;
+    const last = arr[arr.length - 1];
+    if (bucket === last.epoch) {
+      last.close = q;
+      last.high = Math.max(last.high, q);
+      last.low = Math.min(last.low, q);
+    } else if (bucket > last.epoch) {
+      // a new candle starts at the previous close: its low must come from that
+      // close, not from the previous candle's low (which can be far below it)
+      arr.push({ epoch: bucket, open: last.close, high: Math.max(last.close, q), low: Math.min(last.close, q), close: q });
+      if (arr.length > 200) arr.shift();
+    }
+  });
+}
+function onTick(tick, subscription) {
+  if (subscription && subscription.id) tickSubId = subscription.id;
+  if (currentSym && tick.symbol && tick.symbol !== currentSym) return;
+  const q = +tick.quote;
+  const epoch = +tick.epoch;
+  const m1Bars = barsByTf[60] || [];
+  const priorM1Bucket = m1Bars.length ? m1Bars[m1Bars.length - 1].epoch : null;
+  const currentM1Bucket = Math.floor(epoch / 60) * 60;
+  const newM1Candle = priorM1Bucket != null && currentM1Bucket > priorM1Bucket;
+  prevQuote = lastTick ? lastTick.quote : null;
+  if (openPrice === null) openPrice = q;
+  lastTick = { quote: q, epoch };
+  inferDecimals(tick.quote);
+  updateBar(q, epoch);
+  updateHero();
+  drawChart();
+  updateProps();
+  // no auto-check on a new M1 candle — the readiness panel is refreshed instead
+  if (newM1Candle || !lastGatePaint || Date.now() - lastGatePaint > 2000) renderGatePanel();
+}
 function updateHero() {
   if (!lastTick) return;
   const el = $("lastPrice");
@@ -68,9 +124,10 @@ function renderGatePanel() {
   const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
   const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
   box.innerHTML = [
-    row("HTF slope · " + TF_LABEL[slope.tf], slope.label + "  (" + fmtSigned(slope.netAtr) + " ATR over 20 bars)", slopeTone),
-    row("HTF displacement · " + TF_LABEL[300], gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
-    row("LTF displacement · " + TF_LABEL[60], gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
+    row("Direction · " + TF_LABEL[SLOPE_TF] + " trend", slope.state + "  (" + fmtSigned(slope.netAtr) + " ATR · R² " + Number(slope.r2 || 0).toFixed(2) + ")", slopeTone,
+        "fit " + Number(slope.r2 || 0).toFixed(2) + " vs " + SLOPE_R2_MIN + " needed · " + Math.round((slope.pos || 0) * 100) + "% of range · " + Math.round((slope.confidence || 0) * 100) + "% confidence"),
+    row("M5 displacement", gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
+    row("M1 displacement", gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
     row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
   ].join("");
   const preview = $("signalPreviewCall");
@@ -102,7 +159,7 @@ function updateProps() {
   const symInput = $("symbol");
   if (symInput) symInput.value = (p && p.display_name) || currentSym || "";
   const plan = $("panelPlan");
-  if (plan) plan.textContent = tfSummary(mode);
+  if (plan) plan.textContent = tfSummary(mode) + " · direction " + TF_LABEL[SLOPE_TF];
 }
 
 /* ================= sockets ================= */
@@ -165,10 +222,10 @@ function startRelay() {
 }
 async function relayCandles() {
   if (!currentSym) return;
-  for (const p of panelsOf(mode)) {
+  for (const tf of fetchTfs()) {
     try {
-      const m = await relayFetch({ ticks_history: currentSym, count: 200, granularity: p.tf, style: "candles", end: "latest" });
-      barsByTf[p.tf] = (m.candles || []).map(c => ({ epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close }));
+      const m = await relayFetch({ ticks_history: currentSym, count: 200, granularity: tf, style: "candles", end: "latest" });
+      barsByTf[tf] = (m.candles || []).map(c => ({ epoch: +c.epoch, open: +c.open, high: +c.high, low: +c.low, close: +c.close }));
       drawChart();
     } catch (e) { derivStatus("Live prices unavailable", "relay candles: " + e.message); }
   }
@@ -262,7 +319,7 @@ function formatDisplacement(tf, data, direction) {
   const net = (data.net > 0 ? "+" : "") + fmtPrice(data.net);
   const closes = data.closes.map(c => fmtPrice(c)).join(" -> ");
   return [
-    `${label} last ${DISPLACEMENT_BARS} CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} = ${fmtSigned(data.netAtr)} ATR, direction ${displacementDirectionLabel(data)}, ${aligned} with the M5 slope.`,
+    `${label} last ${DISPLACEMENT_BARS} CLOSED bars, oldest close ${fmtPrice(data.from)} to newest close ${fmtPrice(data.to)}: net ${net} = ${fmtSigned(data.netAtr)} ATR, direction ${displacementDirectionLabel(data)}, ${aligned} with the H1 direction.`,
     `${label} closes oldest to newest: ${closes} (${data.countUp} up, ${data.countDown} down, ${data.of} steps).`,
     `A reading between -${DISPLACEMENT_ATR_MIN} and +${DISPLACEMENT_ATR_MIN} ATR is inside the noise band and does NOT count as against the slope.`
   ].join(" ");
@@ -284,7 +341,7 @@ function buildScalpingUserText(automatic = false) {
     ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
     : { active: false, reasons: [], provisional: false };
   window.__lastScalpMetrics = { slope, m5, m1, guard, gate };
-  window.__lastStruct = { trend: slope, guard, plan: { htf: 300 } };
+  window.__lastStruct = { trend: slope, guard, plan: { htf: SLOPE_TF } };
   const scalpCls = classifyInstrument(name, currentProps);
   const lines = [
     `Setup: Real-market Scalping (${tfSummary("scalping")})`,
@@ -293,7 +350,7 @@ function buildScalpingUserText(automatic = false) {
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
     "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
-    `M5 slope from closed M5 bars: ${slope.label} (normalized displacement ${Number(slope.netAtr || 0).toFixed(2)} ATR).`,
+    `H1 direction state (${SLOPE_LOOKBACK} closed H1 bars, ±${SLOPE_ATR_MIN} ATR, R² >= ${SLOPE_R2_MIN}): ${slope.state} — slope ${fmtSigned(slope.netAtr)} ATR, trend fit R² ${Number(slope.r2 || 0).toFixed(2)}, price at ${Math.round((slope.pos || 0) * 100)}% of the ${SLOPE_LOOKBACK}-bar range (${fmtPrice(slope.lo)} - ${fmtPrice(slope.hi)}). This is the direction; RANGE means take no side.`,
     `App gate pre-check (slope is supreme): ${gate.verdict} — ${gate.reason}`,
     formatDisplacement(300, m5, slope.D),
     formatDisplacement(60, m1, slope.D),

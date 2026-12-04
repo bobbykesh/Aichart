@@ -431,7 +431,7 @@ function knifeGuardAt(closedBars, formingBar, tr, i, D, spread, allowProvisional
   };
 }
 
-function computeSlopeTrend(closedBars, lookback = 20) {
+function computeSlopeTrend(closedBars, lookback = 20, threshold = 1.0, r2Min = 0) {
   if (!closedBars || closedBars.length < 5) return { D: 'none', label: 'FLAT', netAtr: 0, slope: 0, atr: 0 };
   const slice = closedBars.slice(-lookback);
   const n = slice.length;
@@ -448,9 +448,20 @@ function computeSlopeTrend(closedBars, lookback = 20) {
   const tr = computeTR(slice);
   const avgTr = tr.reduce((a, b) => a + b, 0) / Math.max(1, tr.length);
   const netAtr = avgTr > 0 ? (slope * (n - 1)) / avgTr : 0;
-  const extra = { netAtr: +netAtr.toFixed(2), slope: +slope.toFixed(4), atr: +avgTr.toFixed(4) };
-  if (netAtr >= 1.0) return { D: 'up', label: 'UP', ...extra };
-  if (netAtr <= -1.0) return { D: 'down', label: 'DOWN', ...extra };
+  // R² = how well a straight line actually explains the closes. A steep slope
+  // through a zig-zag is not a trend, and this is the test that says so.
+  const meanY = sumY / n;
+  let ssRes = 0, ssTot = 0;
+  for (let i = 0; i < n; i++) {
+    const y = Number(slice[i].close);
+    const pred = meanY + slope * (i - sumX / n);
+    ssRes += (y - pred) * (y - pred);
+    ssTot += (y - meanY) * (y - meanY);
+  }
+  const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 0;
+  const extra = { netAtr: +netAtr.toFixed(2), slope: +slope.toFixed(4), atr: +avgTr.toFixed(4), r2: +r2.toFixed(2) };
+  if (netAtr >= threshold && r2 >= r2Min) return { D: 'up', label: 'UP', ...extra };
+  if (netAtr <= -threshold && r2 >= r2Min) return { D: 'down', label: 'DOWN', ...extra };
   return { D: 'none', label: 'FLAT', ...extra };
 }
 
@@ -536,15 +547,18 @@ function scalpingGate(closedM5, closedM1, slope) {
   let verdict = 'NO TRADE';
   let reason = '';
   if (slope.D !== 'up' && slope.D !== 'down') {
-    reason = 'M5 slope is FLAT, so there is no direction to trade.';
+    const why = (Number(slope.r2) || 0) < SLOPE_R2_MIN
+      ? 'the H1 trend is poorly fitted (R² ' + Number(slope.r2 || 0).toFixed(2) + ' < ' + SLOPE_R2_MIN + ')'
+      : 'the H1 slope is inside the noise band (' + fmtSigned(slope.netAtr) + ' ATR)';
+    reason = 'H1 is RANGE — ' + why + ', so there is no direction to trade.';
   } else if (!htf.available || !ltf.available) {
     reason = 'Not enough closed candles yet to read displacement.';
   } else if (htfAl === 'against') {
-    reason = 'M5 5-bar displacement is against the slope (' + fmtSigned(htf.netAtr) + ' ATR).';
+    reason = 'M5 5-bar displacement is against the H1 direction (' + fmtSigned(htf.netAtr) + ' ATR).';
   } else if (htfAl === 'flat') {
-    reason = 'M5 5-bar displacement is inside the noise band (' + fmtSigned(htf.netAtr) + ' ATR) — no HTF momentum to trade yet.';
+    reason = 'M5 5-bar displacement is inside the noise band (' + fmtSigned(htf.netAtr) + ' ATR) — no momentum to trade yet.';
   } else if (ltfAl === 'against') {
-    reason = 'M1 5-bar displacement is against the slope (' + fmtSigned(ltf.netAtr) + ' ATR).';
+    reason = 'M1 5-bar displacement is against the H1 direction (' + fmtSigned(ltf.netAtr) + ' ATR of M1 range). The M1 panel is the fastest timeframe, so this is often a short-term pullback — the M5 panel is the one that confirms continuation.';
   } else {
     verdict = slope.D === 'up' ? 'LONG' : 'SHORT';
     const bits = [];

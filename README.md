@@ -17,9 +17,12 @@ A single-page chart monitor covering the real markets Deriv quotes. It displays 
   dollars and ounce precision, crypto notes 24/7 trading and thinner weekend liquidity, indices note cash
   sessions and point distances. Quote precision comes from the broker's `pip_size`, so Gold prints 2 decimals,
   Silver 4, BTC/USD 3, EUR/USD 5 and USD/JPY 3.
-- Scalping is the active strategy for every instrument. The M5 slope (20-bar regression, ±1.0 ATR) sets direction and always wins.
+- Scalping is the active strategy for every instrument. **Direction comes from the H1 trend detector**: a 12-bar least-squares regression on closed H1 candles, judged on three things — slope (±0.15 ATR, normalised by ATR), trend fit (**R² ≥ 0.35**, so a steep slope through a zig-zag is rejected), and the resulting state **UP / DOWN / RANGE**. RANGE means no side is taken. M5 and M1 are timing only — the M5 slope is no longer a directional gate.
+- Confidence is slope strength *multiplied by* R², so a flat, poorly-fitted chart cannot score well on one large bar.
+- The thresholds live in four constants at the top of the direction block: `SLOPE_TF` (3600), `SLOPE_LOOKBACK` (12), `SLOPE_ATR_MIN` (0.15), `SLOPE_R2_MIN` (0.35).
 - The momentum gate reads the last **five** closed candles on **both** timeframes (M5 and M1), the same window on each. The net close-to-close move is divided by that timeframe's ATR(14): **+0.25 ATR or more is up**, **−0.25 ATR or less is down**, anything between is **flat / inside the noise band**.
-- The M5 reading is the gate and must align with the slope. The M1 reading is timing: aligned is a clean setup, flat is neutral and allowed, against blocks. A flat reading is never treated as "against the slope".
+- The M5 reading is the gate and must align with the H1 direction. The M1 reading is the fastest confirmation: aligned is a clean setup, flat is neutral and allowed, against blocks — but an opposing M1 often just means a short-term pullback inside a valid H1 setup.
+- The H1 series is fetched alongside the panel timeframes purely to feed the slope; it is not drawn as a panel.
 - The context also reports how many close-to-close steps inside the five bars went with the slope (e.g. `3 up / 1 down of 4 closes`) as strength of evidence, not as a separate gate.
 - This replaced the old three-bar check, which compared two closes and flipped to "against the slope" on a single pullback candle inside an intact trend.
 - The model weighs visible price action, nearby support/resistance, recent swing structure, and the app's knife-guard warning. The required momentum checks must pass; supporting confluence is not an all-items checklist.
