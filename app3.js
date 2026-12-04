@@ -1,3 +1,23 @@
+function subscribeInstrument(sym) {
+  if (!sym) return;
+  const selected = activeSymbols.find(s => s.symbol === sym) || sym;
+  if (!isListedInstrument(selected)) { toast("That market isn't available in this build."); return; }
+  currentSym = sym;
+  currentProps = activeSymbols.find(s => s.symbol === sym) || null;
+  setDecimalsFor(currentProps);
+  lastTick = null; prevQuote = null; openPrice = null;
+  barsByTf = {}; pendingTf = {};
+  lastAutoM1Bucket = null;
+  queuedAutoCheck = false;
+  updateSignalPreview("WAITING", "Press Check now to have the model assess this chart.");
+  setAutoStatus("Manual checks only — press Check now when you want a signal.");
+  updateProps(); drawChart(); renderGatePanel(); renderAccessBlock();
+  if (derivMode === "relay") { relayCandles(); relayPollTick(); return; }
+  if (!ws || ws.readyState !== 1) { derivStatus("Connecting live prices…"); return; }
+  if (tickSubId) { derivSend({ forget: tickSubId }); tickSubId = null; }
+  fetchPanels();
+  derivSend({ ticks: sym, subscribe: 1 });
+}
 function fetchPanels() {
   if (!currentSym || !ws || ws.readyState !== 1) return;
   fetchTfs().forEach(tf => {
@@ -109,29 +129,38 @@ function renderGatePanel() {
   if (!box) return;
   lastGatePaint = Date.now();
   if (mode !== "scalping") {
-    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
+    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Evidence panel is built for Scalping only.</span></div>`;
     return;
   }
   if (!marketIsOpen(currentProps)) { renderAccessBlock(); return; }
-  const slope = htfSlope();
-  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
-  const row = (k, v, tone, sub) =>
+  /* EVIDENCE ONLY. The app no longer decides trend, so this panel reports facts
+     the model will also receive: volatility, range edges, bar counts. It never
+     says GO or NO GO — that judgement belongs to the model now. */
+  const rowF = (k, v, tone, sub) =>
     `<div class="gate-row"><span class="gate-k">${esc(k)}</span><span class="gate-v ${tone || ""}">${esc(v)}</span>`
     + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
-  const slopeTone = slope.D === "up" ? "up" : slope.D === "down" ? "down" : "flat";
-  const toneOf = al => al === "aligned" ? (slope.D === "up" ? "up" : "down") : al === "against" ? (slope.D === "up" ? "down" : "up") : "flat";
-  const toneTxt = al => al === "aligned" ? "with the slope" : al === "against" ? "AGAINST the slope" : "noise band";
-  const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
-  const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
+  const rowsFor = (tf, limit) => ohlcRows(tf, limit);
+  const r5 = rowsFor(300, OHLC_BARS[300]), r1 = rowsFor(60, OHLC_BARS[60]), rh = rowsFor(3600, OHLC_BARS[3600]);
+  const edge = rows => rows.length
+    ? `${fmtPrice(Math.min(...rows.map(b => b.low)))} – ${fmtPrice(Math.max(...rows.map(b => b.high)))}`
+    : "—";
+  const lastClose = rows => rows.length ? fmtPrice(rows[rows.length - 1].close) : "—";
+  const posIn = rows => {
+    if (!rows.length) return "—";
+    const hi = Math.max(...rows.map(b => b.high)), lo = Math.min(...rows.map(b => b.low));
+    const c = rows[rows.length - 1].close;
+    return hi > lo ? Math.round((c - lo) / (hi - lo) * 100) + "% of range" : "—";
+  };
   box.innerHTML = [
-    row("Direction · " + TF_LABEL[SLOPE_TF] + " trend", slope.state + "  (" + fmtSigned(slope.netAtr) + " ATR · R² " + Number(slope.r2 || 0).toFixed(2) + ")", slopeTone,
-        "fit " + Number(slope.r2 || 0).toFixed(2) + " vs " + SLOPE_R2_MIN + " needed · " + Math.round((slope.pos || 0) * 100) + "% of range · " + Math.round((slope.confidence || 0) * 100) + "% confidence"),
-    row("M5 displacement", gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
-    row("M1 displacement", gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
-    row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
+    rowF("Volatility ATR(14)", `M5 ${fmtPrice(atrOf(r5))}`, "", `M1 ${fmtPrice(atrOf(r1))} · H1 ${fmtPrice(atrOf(rh))}`),
+    rowF("H1 range (" + rh.length + " bars)", edge(rh), "", "last close " + lastClose(rh) + " · " + posIn(rh)),
+    rowF("M5 range (" + r5.length + " bars)", edge(r5), "", "last close " + lastClose(r5) + " · " + posIn(r5)),
+    rowF("M1 range (" + r1.length + " bars)", edge(r1), "", "last close " + lastClose(r1) + " · " + posIn(r1)),
+    rowF("Analysis", "model decides", "", "The app supplies bars only — no trend, slope or momentum verdict is computed.")
   ].join("");
   const preview = $("signalPreviewCall");
-  if (preview) preview.textContent = gate.verdict === "NO TRADE" ? "WAITING" : gate.verdict + " SETUP READY";
+  if (preview && /SETUP READY/.test(preview.textContent || "")) preview.textContent = "WAITING";
+  return;
 }
 
 function updateProps() {
@@ -324,37 +353,72 @@ function formatDisplacement(tf, data, direction) {
     `A reading between -${DISPLACEMENT_ATR_MIN} and +${DISPLACEMENT_ATR_MIN} ATR is inside the noise band and does NOT count as against the slope.`
   ].join(" ");
 }
+/* ================= raw OHLC for the model =================
+   The app no longer decides trend. It supplies the evidence — closed bars and
+   pre-computed turning points — and the model makes the call. Everything here
+   is a fact: timestamps, prices, ATR, range edges. No slope, no R², no state. */
+function ohlcRows(tf, limit) {
+  const raw = barsByTf[tf] || [];
+  if (raw.length < 2) return [];
+  const closed = raw.slice(0, -1);                       // never the forming bar
+  const bars = closed.slice(-limit);
+  return bars.map(b => ({ epoch: +b.epoch, open: +b.open, high: +b.high, low: +b.low, close: +b.close }));
+}
+function fmtOhlcBlock(tf, rows) {
+  const label = TF_LABEL[tf] || String(tf);
+  if (!rows.length) return [label + ": no closed bars available."];
+  const atr = atrOf(rows);
+  let hi = -Infinity, lo = Infinity;
+  rows.forEach(b => { if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; });
+  const span = rows[rows.length - 1].epoch - rows[0].epoch;
+  const step = rows.length > 1 ? Math.round(span / (rows.length - 1) / 60) : 0;
+  const p = v => Number(v).toFixed(decimals);
+  const out = [];
+  out.push(`### ${label} — last ${rows.length} CLOSED bars (${step} min apart), oldest first`);
+  out.push(`range: high ${p(hi)} / low ${p(lo)} / ATR(14) ${p(atr)}   (${(rows.length - 1)} close-to-close steps)`);
+  out.push("time | open | high | low | close");
+  rows.forEach((b, idx) => {
+    const t = new Date(b.epoch * 1000).toISOString().slice(5, 16).replace("T", " ");
+    out.push(`${t} | ${p(b.open)} | ${p(b.high)} | ${p(b.low)} | ${p(b.close)}`);
+  });
+  const piv = rawPivots(rows.map((b, i) => ({ ...b, i })), 2);
+  if (piv.length) {
+    const hh = piv.filter(x => x.type === 'H').slice(-5).map(x => p(x.price));
+    const ll = piv.filter(x => x.type === 'L').slice(-5).map(x => p(x.price));
+    out.push(`turning points, oldest first — highs: ${hh.length ? hh.join(", ") : "none"}`);
+    out.push(`turning points, oldest first — lows : ${ll.length ? ll.join(", ") : "none"}`);
+  }
+  return out;
+}
+function buildOhlcContext() {
+  const lines = [];
+  lines.push("## RAW OHLC — evidence for your own analysis");
+  lines.push("These are closed bars only; the forming bar is excluded on purpose. Compute your own structure, swings and levels from them. Nothing below is a judgement — it is data.");
+  fetchTfs().forEach(tf => {
+    const rows = ohlcRows(tf, OHLC_BARS[tf] || 40);
+    lines.push("");
+    lines.push(...fmtOhlcBlock(tf, rows));
+  });
+  return lines.join("\n");
+}
 function buildScalpingUserText(automatic = false) {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
-  const slope = htfSlope();
-  // Five closed bars on BOTH timeframes, normalised by each timeframe's own ATR.
-  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
-  const m5 = gate.htf;
-  const m1 = gate.ltf;
   const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
   const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
-  const rawM1 = barsByTf[60] || [];
-  const formingM1 = rawM1.length > 1 ? rawM1[rawM1.length - 1] : null;
-  const closedM1 = closedBarsFor(60);
-  const spread = currentProps && Number(currentProps.spread) || 0;
-  const guard = closedM1.length > 1 && (slope.D === "up" || slope.D === "down")
-    ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
-    : { active: false, reasons: [], provisional: false };
-  window.__lastScalpMetrics = { slope, m5, m1, guard, gate };
-  window.__lastStruct = { trend: slope, guard, plan: { htf: SLOPE_TF } };
+  const atr5 = atrOf(ohlcRows(300, 40));
+  const atr1 = atrOf(ohlcRows(60, 40));
+  const atrH1 = atrOf(ohlcRows(3600, 24));
+  const p = v => (v > 0 ? "+" : "") + Number(v).toFixed(decimals);
   const scalpCls = classifyInstrument(name, currentProps);
   const lines = [
-    `Setup: Real-market Scalping (${tfSummary("scalping")})`,
+    `Setup: Real-market Scalping (${tfSummary("scalping")}, direction read from H1)`,
     `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
     `Quote precision: ${decimals} decimals (all prices you print must use it)`,
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
     "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
-    `H1 direction state (${SLOPE_LOOKBACK} closed H1 bars, ±${SLOPE_ATR_MIN} ATR, R² >= ${SLOPE_R2_MIN}): ${slope.state} — slope ${fmtSigned(slope.netAtr)} ATR, trend fit R² ${Number(slope.r2 || 0).toFixed(2)}, price at ${Math.round((slope.pos || 0) * 100)}% of the ${SLOPE_LOOKBACK}-bar range (${fmtPrice(slope.lo)} - ${fmtPrice(slope.hi)}). This is the direction; RANGE means take no side.`,
-    `App gate pre-check (slope is supreme): ${gate.verdict} — ${gate.reason}`,
-    formatDisplacement(300, m5, slope.D),
-    formatDisplacement(60, m1, slope.D),
-    `Knife-guard warning (non-binding context): ${guard.active ? guard.reasons.join(", ") + (guard.provisional ? " (forming-bar warning)" : "") : "none"}.`
+    `Volatility for scale: ATR(14) — M5 ${p(atr5)}, M1 ${p(atr1)}, H1 ${p(atrH1)}. Use these to judge whether a move is large or small; do not read them as a direction.`,
+    "The app supplies no trend, slope, momentum or range verdict. Read the bars below and decide for yourself."
   ];
   const notes = $("notes") && $("notes").value.trim();
   if (notes) lines.push(`Trader notes: ${notes}`);

@@ -57,7 +57,7 @@ async function analyze(fresh, options = {}) {
     ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
     : "unknown time";
   const sys = buildSystemPrompt(requestMode, requestSymbol, asOf);
-  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic);
+  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic) + "\n\n" + buildOhlcContext();
   const full = sys + "\n\n" + usr;
 
   const once = async () => {
@@ -270,7 +270,20 @@ function renderScalpingSignalReport(obj, meta) {
     const quoteLine = referencePrice === null ? "" : `<div class="entry-bracket-reference">Quote at check: ${esc(fmtPrice(referencePrice))}</div>`;
     html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
   }
-  html += `<div class="whyline"><b>Confluence feedback:</b> ${esc(reason)}</div>`;
+  // the model's own structure read — this replaced the app's computed gate
+  const tr = (obj.trend_read && typeof obj.trend_read === "object") ? obj.trend_read : null;
+  if (tr) {
+    const bits = [];
+    if (tr.htf) bits.push(`<div class="model-read-row"><span class="mrk">Trend</span><span class="mrv">${esc(String(tr.htf).slice(0, 300))}</span></div>`);
+    if (tr.break_level !== null && tr.break_level !== undefined && Number.isFinite(Number(tr.break_level)))
+      bits.push(`<div class="model-read-row"><span class="mrk">Structure breaks at</span><span class="mrv">${esc(fmtPrice(Number(tr.break_level)))}</span></div>`);
+    if (tr.summary) bits.push(`<div class="model-read-row"><span class="mrk">Read</span><span class="mrv">${esc(String(tr.summary).slice(0, 200))}</span></div>`);
+    if (obj.structure_notes) bits.push(`<div class="model-read-row"><span class="mrk">Structure</span><span class="mrv">${esc(String(obj.structure_notes).slice(0, 300))}</span></div>`);
+    if (obj.momentum) bits.push(`<div class="model-read-row"><span class="mrk">Momentum</span><span class="mrv">${esc(String(obj.momentum).slice(0, 300))}</span></div>`);
+    if (obj.confidence) bits.push(`<div class="model-read-row"><span class="mrk">Confidence</span><span class="mrv">${esc(String(obj.confidence))}</span></div>`);
+    html += `<div class="model-read"><div class="model-read-head">Model's structure read</div>${bits.join("")}</div>`;
+  }
+  html += `<div class="whyline"><b>Reason:</b> ${esc(reason)}</div>`;
   html += `<div class="hint" style="margin-top:12px">Entry bracket is a reference zone. Execution and risk management remain with the trader.</div>`;
   R.innerHTML = html;
 }
@@ -452,30 +465,3 @@ function setMode(m, fromUser) {
 }
 document.querySelectorAll("#modeSeg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode, true)));
 
-$("refreshChart").addEventListener("click", () => {
-  if (derivMode === "relay") relayCandles();
-  else if (ws && ws.readyState === 1) fetchPanels();
-  toast("Charts refreshed");
-});
-$("go").addEventListener("click", () => analyze(false));
-$("inst").addEventListener("change", e => subscribeInstrument(e.target.value));
-$("provider").addEventListener("change", () => {
-  $("customBox").style.display = $("provider").value === "custom" ? "block" : "none";
-  fillModels();
-  localStorage.setItem("chartAgentProvider", $("provider").value);
-  localStorage.setItem("chartAgentModel", $("model").value);
-  toast("Settings saved in this browser");
-});
-["model", "apiKey", "customUrl", "customKey", "customModel"].forEach(id => {
-  $(id).addEventListener("change", () => {
-    localStorage.setItem("chartAgentProvider", $("provider").value);
-    localStorage.setItem("chartAgentModel", $("model").value);
-    localKeyPrefs();
-    toast("Settings saved in this browser");
-  });
-});
-function localKeyPrefs() {
-  const keep = {};
-  ["apiKey", "customUrl", "customKey", "customModel"].forEach(id => { if ($(id).value) keep[id] = $(id).value; });
-  localStorage.setItem("chartAgentKeys", JSON.stringify(keep));
-}

@@ -1,29 +1,27 @@
-window.addEventListener("resize", drawChart);
-
-/* ================= boot ================= */
-(function boot() {
-  mode = "scalping";
-  localStorage.setItem("chartAgentMode", "scalping");
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
-  try {
-    const prov = localStorage.getItem("chartAgentProvider");
-    if (prov && $("provider").querySelector(`option[value="${prov}"]`)) $("provider").value = prov;
-    const keys = JSON.parse(localStorage.getItem("chartAgentKeys") || "{}");
-    Object.keys(keys).forEach(k => { if ($(k)) $(k).value = keys[k]; });
-  } catch (_) {}
-  fillModels();
-  const m = localStorage.getItem("chartAgentModel");
-  if (m && document.querySelector(`#model option[value="${m}"]`)) $("model").value = m;
+$("refreshChart").addEventListener("click", () => {
+  if (derivMode === "relay") relayCandles();
+  else if (ws && ws.readyState === 1) fetchPanels();
+  toast("Charts refreshed");
+});
+$("go").addEventListener("click", () => analyze(false));
+$("inst").addEventListener("change", e => subscribeInstrument(e.target.value));
+$("provider").addEventListener("change", () => {
   $("customBox").style.display = $("provider").value === "custom" ? "block" : "none";
-  updateProps();
-  setMode(mode, false);
-  probeServer();
-  connectDeriv();
-  drawChart();
-  renderAccessBlock();
-  renderGatePanel();
-  // market status is not on the tick stream; re-read it so the block lifts by itself
-  setInterval(refreshMarketStatus, 30000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshMarketStatus(); });
-})();
-
+  fillModels();
+  localStorage.setItem("chartAgentProvider", $("provider").value);
+  localStorage.setItem("chartAgentModel", $("model").value);
+  toast("Settings saved in this browser");
+});
+["model", "apiKey", "customUrl", "customKey", "customModel"].forEach(id => {
+  $(id).addEventListener("change", () => {
+    localStorage.setItem("chartAgentProvider", $("provider").value);
+    localStorage.setItem("chartAgentModel", $("model").value);
+    localKeyPrefs();
+    toast("Settings saved in this browser");
+  });
+});
+function localKeyPrefs() {
+  const keep = {};
+  ["apiKey", "customUrl", "customKey", "customModel"].forEach(id => { if ($(id).value) keep[id] = $(id).value; });
+  localStorage.setItem("chartAgentKeys", JSON.stringify(keep));
+}

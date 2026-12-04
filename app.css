@@ -99,6 +99,15 @@
   .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
 
   /* props */
+  /* model structure read */
+  .model-read{margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .model-read-head{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;margin-bottom:7px}
+  .model-read-row{display:grid;grid-template-columns:118px 1fr;gap:9px;font-size:12px;padding:3px 0;border-top:1px solid rgba(35,42,58,.7)}
+  .model-read-row:first-of-type{border-top:none}
+  .mrk{color:var(--muted);font-weight:650}
+  .mrv{color:var(--text);line-height:1.5}
+  @media (max-width:700px){ .model-read-row{grid-template-columns:1fr} }
+
   /* closed-market access block */
   .access-block{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:11px 13px;border-radius:11px;
     background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.38)}

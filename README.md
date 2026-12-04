@@ -17,20 +17,15 @@ A single-page chart monitor covering the real markets Deriv quotes. It displays 
   dollars and ounce precision, crypto notes 24/7 trading and thinner weekend liquidity, indices note cash
   sessions and point distances. Quote precision comes from the broker's `pip_size`, so Gold prints 2 decimals,
   Silver 4, BTC/USD 3, EUR/USD 5 and USD/JPY 3.
-- Scalping is the active strategy for every instrument. **Direction comes from the H1 trend detector**: a 12-bar least-squares regression on closed H1 candles, judged on three things — slope (±0.15 ATR, normalised by ATR), trend fit (**R² ≥ 0.35**, so a steep slope through a zig-zag is rejected), and the resulting state **UP / DOWN / RANGE**. RANGE means no side is taken. M5 and M1 are timing only — the M5 slope is no longer a directional gate.
-- Confidence is slope strength *multiplied by* R², so a flat, poorly-fitted chart cannot score well on one large bar.
-- The thresholds live in four constants at the top of the direction block: `SLOPE_TF` (3600), `SLOPE_LOOKBACK` (12), `SLOPE_ATR_MIN` (0.15), `SLOPE_R2_MIN` (0.35).
-- The momentum gate reads the last **five** closed candles on **both** timeframes (M5 and M1), the same window on each. The net close-to-close move is divided by that timeframe's ATR(14): **+0.25 ATR or more is up**, **−0.25 ATR or less is down**, anything between is **flat / inside the noise band**.
-- The M5 reading is the gate and must align with the H1 direction. The M1 reading is the fastest confirmation: aligned is a clean setup, flat is neutral and allowed, against blocks — but an opposing M1 often just means a short-term pullback inside a valid H1 setup.
-- The H1 series is fetched alongside the panel timeframes purely to feed the slope; it is not drawn as a panel.
-- The context also reports how many close-to-close steps inside the five bars went with the slope (e.g. `3 up / 1 down of 4 closes`) as strength of evidence, not as a separate gate.
-- This replaced the old three-bar check, which compared two closes and flipped to "against the slope" on a single pullback candle inside an intact trend.
-- The model weighs visible price action, nearby support/resistance, recent swing structure, and the app's knife-guard warning. The required momentum checks must pass; supporting confluence is not an all-items checklist.
-- The model returns `LONG`, `SHORT`, or `NO TRADE` with a short reason. `LONG` and `SHORT` include an entry-price bracket chosen from the live quote, guided by nearby chart structure when useful; `NO TRADE` has no bracket. Stops, targets, reward-to-risk, position size, and other risk-management levels remain outside the model.
-- **Closed markets cannot be analysed.** Deriv reports `exchange_is_open` per symbol and the app re-reads it every 30 seconds (and on tab focus). While the broker says a market is shut or suspended, a closed banner appears, **Check now** is disabled, the readiness panel shows `BLOCKED`, and the model is never called. Markets that trade 24/7 (crypto) stay analysable because the feed reports them open. The chart and live prices remain available for a closed market — only the AI call is withheld — and the block lifts by itself when the market reopens. No session schedules are hardcoded, so DST, holidays and broker changes need no maintenance.
-- **There are no automatic checks.** Nothing is sent to the model until the trader presses **Check now**.
-- A live readiness panel under the chart recomputes the slope, the five-bar displacement on both timeframes and the gate verdict on every tick. It calls no model and costs no quota, so an alignment can be spotted before a check is spent.
-- Intraday and Position remain in the code for later work, but their UI buttons are disabled.
+- **The app supplies evidence; the model decides.** There is no app-computed trend, slope, momentum or range verdict any more. On every check the model receives:
+  - a composited chart image (M5 + M1 panels) for shape, wicks and rhythm, and
+  - the raw OHLC of every timeframe as closed bars — M5 (40), M1 (40), H1 (24) — with per-timeframe range, ATR(14) and the most recent turning points.
+- ATR is supplied **for scale only**. The prompt states explicitly that it must not be read as a direction.
+- The model works top-down (H1 context, M5 structure, M1 timing), must cite at least two specific prices from the OHLC tables in `trend_read` and `momentum`, and returns `NO TRADE` if it cannot. Most honest answers are `NO TRADE`.
+- The response carries its own structure read: `trend_read` (HTF structure with cited highs/lows, the price where that structure breaks, a one-line summary), `structure_notes`, `momentum`, plus `verdict`, `entry_bracket` and `confidence`. The report renders these as the model's read.
+- **Hard gates only:** a closed or suspended market blocks analysis entirely; a LONG/SHORT without a valid `entry_bracket` is downgraded to `NO TRADE`; the model may not output stops, targets, R:R or position size.
+- The panel under the chart is an **evidence panel**, not a readiness gate — it shows ATR per timeframe, range edges and where price sits in each range, and calls no model.
+- Tunable: `OHLC_BARS` sets how many closed bars each timeframe contributes.
 
 ## Layout
 

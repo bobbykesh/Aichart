@@ -105,6 +105,15 @@
   .price-hero .ph-dir.up{color:var(--green2)} .price-hero .ph-dir.down{color:var(--red2)}
 
   /* props */
+  /* model structure read */
+  .model-read{margin-top:12px;background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .model-read-head{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted2);font-weight:700;margin-bottom:7px}
+  .model-read-row{display:grid;grid-template-columns:118px 1fr;gap:9px;font-size:12px;padding:3px 0;border-top:1px solid rgba(35,42,58,.7)}
+  .model-read-row:first-of-type{border-top:none}
+  .mrk{color:var(--muted);font-weight:650}
+  .mrv{color:var(--text);line-height:1.5}
+  @media (max-width:700px){ .model-read-row{grid-template-columns:1fr} }
+
   /* closed-market access block */
   .access-block{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:11px 13px;border-radius:11px;
     background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.38)}
@@ -389,7 +398,7 @@
             </div>
 
             <div class="gate-panel" id="gatePanel" aria-live="polite">
-              <div class="gate-head">Readiness · updated live, costs no quota</div>
+              <div class="gate-head">Evidence · updated live, costs no quota</div>
               <div class="gate-rows" id="gateRows">
                 <div class="gate-row"><span class="gate-k">Waiting</span><span class="gate-v">for live candles…</span></div>
               </div>
@@ -1579,42 +1588,51 @@ const CLASS_DISCLAIMER = {
   unknown: "Confirm this instrument is tradable on your account before using the analysis."
 };
 
-const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's real-market scalping setup reviewer for {symbol} — {classLabel} — as of {asOf}.
-Your only job is to judge whether this setup is viable and return an entry-direction signal. The trader handles execution and all risk management.
+const SCALPING_SIGNAL_PROMPT = `You are Chart Agent's real-market scalping analyst for {symbol} — {classLabel} — as of {asOf}.
+You receive two things: a composited chart image, and the raw OHLC of every timeframe as closed bars. The app supplies data only. It does not supply a trend, a slope, a momentum reading or a range verdict. You do the analysis.
 
 MARKET PROFILE — {profileTitle}
 {profileBlock}
 
-REQUIRED CONDITIONS
-- Use the supplied H1 direction state as the direction: UP allows LONG only; DOWN allows SHORT only; RANGE means NO TRADE. Do not use swing highs or lows to choose direction, and do not re-derive direction from the M5 or M1 panels.
-- The state already accounts for trend fit (R²). A steep slope through a zig-zag is reported as RANGE, and RANGE is not something to talk yourself out of.
-- The M5 panel is timing, not direction. A short M5 pullback inside an H1 direction is normal and is not a reason to flip or to refuse the setup.
-- Compare the oldest and newest closes across the last FIVE CLOSED M5 candles. Divide that net movement by M5 ATR(14): UP at +0.25 ATR or more, DOWN at -0.25 ATR or less, FLAT in between. Apply the identical five-closed-candle, ATR-normalised check to M1.
-- The M5 reading is the gate. It must align with the slope; if it is against the slope, or inside the noise band, return NO TRADE.
-- The M1 reading is timing. If it aligns, the setup is clean. If it sits inside the noise band, timing is neutral and the setup may still stand. If it is against the slope by 0.25 ATR or more, return NO TRADE.
-- A FLAT reading is inside the noise band and is never treated as "against the slope".
-- The context also reports how many close-to-close steps inside the five bars went with the slope (for example 3 up of 4). Use it as strength of evidence, not as a separate gate.
-- A short pullback inside a five-candle move that still aligns with the slope is normal trend behaviour. Do not describe it as a reversal.
-- The app supplies a gate pre-check line. The slope always wins: if slope and displacement disagree, return NO TRADE and name the timeframe that disagreed.
-- Return LONG or SHORT only when the required conditions align. Treat it as an entry signal for the M1 open described in the trader context; the check may finish after that candle has opened. Use the supplied live price at check as the reference quote.
+## 1. HOW TO READ THE EVIDENCE
+- Work top-down: H1 first for context, M5 for the structure being traded, M1 for timing. Never let a single M1 candle change your view of the H1 picture.
+- Use the OHLC rows as the source of truth for prices. The image is there for shape, wicks and rhythm; if the two ever disagree, trust the numbers.
+- Every bar listed is CLOSED. The forming candle is excluded deliberately — do not assume a close for it and do not trade its unfinished shape.
+- ATR is supplied for scale only. A 20-point move is a trend on one instrument and noise on another; ATR tells you which.
 
-ENTRY BRACKET
-- For LONG or SHORT, return an entry bracket with numeric low and high price bounds. Let the model choose a compact, plausible band from the live price at check; use nearby M1/M5 structure or relevant levels to guide it when helpful. Keep the band grounded in the chart and near enough to the quote for this M1 setup; do not invent distant prices.
-- Use the instrument's displayed quote precision, and ensure low is less than high. The bracket is an entry zone, not a single entry price, stop, or target.
-- If no plausible bracket can be justified from the live quote and chart for this setup, return NO TRADE. For NO TRADE, omit the entry_bracket field.
+## 2. STRUCTURE — YOUR CALL
+State what you actually see, in this order:
+1. TREND: is the H1 making higher highs and higher lows, lower highs and lower lows, or neither? Name the swing highs and lows you used, with their prices, from the H1 table.
+2. STRUCTURE: where does that structure break? Give the specific price whose loss would invalidate your read.
+3. MOMENTUM: is the recent M5 impulse in the same direction as the H1 structure, or is it a pullback? Say which, and cite the bars.
+4. RANGE: is price pressing an edge of its recent range or stuck in the middle? Middle of a range is a reason to stand down.
+- If the structure is genuinely unclear, say so. "Unclear" is an acceptable, useful answer. Never manufacture a trend to have something to say.
 
-CONFLUENCE
-- Consider M5/M1 price action, nearby support or resistance, and recent swing structure as evidence about setup quality. The M5 slope and both displacement checks are required; nearby levels and swing structure are supporting evidence, not a checklist. Do not reject a setup only because one supporting clue is absent. A clear opposing level or conflicting price action may still make the setup not viable.
-- The supplied knife-guard warning is context only. It is not an automatic veto.
-- Use swing structure only as confluence, never to override the H1 direction.
+## 3. WHEN TO SAY NO TRADE
+Return NO TRADE when the H1 structure is unclear, when the M5 is chopping against the H1 without a clean pullback shape, when price sits mid-range with no edge to lean on, or when you would be guessing. Most of the time the honest answer is NO TRADE. Say it without hedging.
 
-Do not output a single entry price, stop-loss, take-profit, reward-to-risk, position size, or other risk-management level. The entry bracket is the only price range allowed. Do not turn supporting clues into extra mandatory rules.
+## 4. ENTRY BRACKET
+- Only for LONG or SHORT. Return numeric low and high bounds forming a compact, plausible entry zone near the live price at check.
+- Ground the band in the chart and the OHLC rows: a prior swing, a level being reclaimed, the body of a closed candle. Do not invent distant prices and do not put the band somewhere you would not actually enter.
+- Respect the instrument's displayed quote precision. low must be less than high. The bracket is an entry zone — not a stop, target, or risk level.
+- If you cannot justify a plausible band from the evidence, return NO TRADE instead. For NO TRADE, omit entry_bracket entirely.
 
-Return ONLY a JSON object with one short plain-language reason. For LONG or SHORT, include the bracket:
-{"verdict":"LONG","entry_bracket":{"low":1.10010,"high":1.10035},"reason":"Brief confluence feedback."}
-For NO TRADE, omit the bracket:
-{"verdict":"NO TRADE","reason":"Brief reason."}
-Use only the keys shown for that verdict. No markdown or text outside the JSON object.`;
+## 5. EVIDENCE YOU MUST CITE
+- In trend_read and momentum you must name at least two specific prices taken from the OHLC tables, with the timeframe they came from. Vague references ("recent highs") are not acceptable.
+- If you cannot cite two prices, you do not have enough of a read: return NO TRADE.
+
+## 6. WHAT YOU MUST NOT DO
+- Do not output a stop-loss, take-profit, reward-to-risk ratio, position size, or any other risk-management level. The entry bracket is the only price range allowed.
+- Do not reference indicators (RSI, MACD, moving averages, VWAP), news, or market events that are not in the supplied data.
+- Do not cite swing highs or lows you cannot point to in the tables.
+- No markdown, no text outside the JSON object.
+
+## 7. OUTPUT — return ONLY this JSON object
+For LONG or SHORT:
+{"verdict":"LONG","trend_read":{"htf":"H1 higher highs at 1.08410 and 1.08520, higher lows at 1.08180 and 1.08240 — up structure","break_level":1.08180,"summary":"one short sentence"},"structure_notes":"what the M5 is doing inside that structure, citing bars","momentum":"M5 impulse up with the H1, latest closed bar 1.08310 to 1.08345 on rising closes","entry_bracket":{"low":1.08300,"high":1.08330},"reason":"one short plain-language sentence","confidence":"high|medium|low"}
+For NO TRADE:
+{"verdict":"NO TRADE","trend_read":{"htf":"what the H1 actually shows, citing prices","break_level":null,"summary":"one short sentence"},"structure_notes":"why there is no clean setup","momentum":"flat or conflicting, citing prices","reason":"one short plain-language sentence","confidence":"high|medium|low"}
+Use only the keys shown. Omit entry_bracket for NO TRADE.`;
 
 /* ================= STATE ================= */
 let activeSymbols = [];
@@ -1915,6 +1933,8 @@ function paintPanels(ctx, W, H, opts) {
    checks on charts that are going nowhere. The R² floor is the judgement call —
    0.50 scored marginally better (+1.93 vs +1.50pp) and is a one-line change. */
 const SLOPE_TF = 3600;
+/* OHLC payload: how many closed bars of each timeframe are handed to the model. */
+const OHLC_BARS = { 300: 40, 60: 40, 3600: 24 };
 const SLOPE_LOOKBACK = 12;
 const SLOPE_ATR_MIN = 0.15;
 const SLOPE_R2_MIN = 0.35;
@@ -1962,11 +1982,12 @@ function drawChart() {
   ctx.clearRect(0, 0, W, H);
   paintPanels(ctx, W, H, {});
   // legend hint follows the HTF panel slope trend
-  const slopeInfo = typeof computeSlopeTrend === "function" ? htfSlope() : { D: "none", label: "FLAT", tf: panelsOf(mode)[0].tf };
+  // No direction call is shown any more: the app supplies bars, the model judges.
   const hint = $("structHint");
   if (hint) {
-    const col = slopeInfo.D === "up" ? "#4ade80" : slopeInfo.D === "down" ? "#f87171" : "#a5b0c5";
-    hint.innerHTML = `Direction · ${TF_LABEL[SLOPE_TF]}: <b style="color:${col}">${esc(slopeInfo.state || slopeInfo.label)}</b> <span style="color:var(--muted2)">R² ${Number(slopeInfo.r2 || 0).toFixed(2)} · entry timed on M5 + M1</span>`;
+    const h1 = ohlcRows(3600, OHLC_BARS[3600] || 24);
+    const atrTxt = h1.length ? fmtPrice(atrOf(h1)) : "—";
+    hint.innerHTML = `<span style="color:var(--muted2)">H1 ATR ${atrTxt} · ${h1.length} closed bars sent · direction decided by the model</span>`;
   }
 }
 
@@ -2200,29 +2221,38 @@ function renderGatePanel() {
   if (!box) return;
   lastGatePaint = Date.now();
   if (mode !== "scalping") {
-    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Readiness checks are built for Scalping only.</span></div>`;
+    box.innerHTML = `<div class="gate-row"><span class="gate-k">${esc(MODE_PLAN[mode].name)}</span><span class="gate-v">Evidence panel is built for Scalping only.</span></div>`;
     return;
   }
   if (!marketIsOpen(currentProps)) { renderAccessBlock(); return; }
-  const slope = htfSlope();
-  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
-  const row = (k, v, tone, sub) =>
+  /* EVIDENCE ONLY. The app no longer decides trend, so this panel reports facts
+     the model will also receive: volatility, range edges, bar counts. It never
+     says GO or NO GO — that judgement belongs to the model now. */
+  const rowF = (k, v, tone, sub) =>
     `<div class="gate-row"><span class="gate-k">${esc(k)}</span><span class="gate-v ${tone || ""}">${esc(v)}</span>`
     + (sub ? `<span class="gate-sub">${esc(sub)}</span>` : "") + `</div>`;
-  const slopeTone = slope.D === "up" ? "up" : slope.D === "down" ? "down" : "flat";
-  const toneOf = al => al === "aligned" ? (slope.D === "up" ? "up" : "down") : al === "against" ? (slope.D === "up" ? "down" : "up") : "flat";
-  const toneTxt = al => al === "aligned" ? "with the slope" : al === "against" ? "AGAINST the slope" : "noise band";
-  const steps = d => d.available ? `${d.countUp} up / ${d.countDown} down of ${d.of} closes` : "no closed candles yet";
-  const atrTxt = d => d.available ? `${fmtSigned(d.netAtr)} ATR` : "—";
+  const rowsFor = (tf, limit) => ohlcRows(tf, limit);
+  const r5 = rowsFor(300, OHLC_BARS[300]), r1 = rowsFor(60, OHLC_BARS[60]), rh = rowsFor(3600, OHLC_BARS[3600]);
+  const edge = rows => rows.length
+    ? `${fmtPrice(Math.min(...rows.map(b => b.low)))} – ${fmtPrice(Math.max(...rows.map(b => b.high)))}`
+    : "—";
+  const lastClose = rows => rows.length ? fmtPrice(rows[rows.length - 1].close) : "—";
+  const posIn = rows => {
+    if (!rows.length) return "—";
+    const hi = Math.max(...rows.map(b => b.high)), lo = Math.min(...rows.map(b => b.low));
+    const c = rows[rows.length - 1].close;
+    return hi > lo ? Math.round((c - lo) / (hi - lo) * 100) + "% of range" : "—";
+  };
   box.innerHTML = [
-    row("Direction · " + TF_LABEL[SLOPE_TF] + " trend", slope.state + "  (" + fmtSigned(slope.netAtr) + " ATR · R² " + Number(slope.r2 || 0).toFixed(2) + ")", slopeTone,
-        "fit " + Number(slope.r2 || 0).toFixed(2) + " vs " + SLOPE_R2_MIN + " needed · " + Math.round((slope.pos || 0) * 100) + "% of range · " + Math.round((slope.confidence || 0) * 100) + "% confidence"),
-    row("M5 displacement", gate.htf.available ? `${toneTxt(gate.htfAl)} · ${atrTxt(gate.htf)}` : "unavailable", toneOf(gate.htfAl), steps(gate.htf)),
-    row("M1 displacement", gate.ltf.available ? `${toneTxt(gate.ltfAl)} · ${atrTxt(gate.ltf)}` : "unavailable", toneOf(gate.ltfAl), steps(gate.ltf)),
-    row("Gate", gate.verdict === "NO TRADE" ? "NO GO" : "GO — " + gate.verdict, gateToneOf(gate.verdict), gate.reason)
+    rowF("Volatility ATR(14)", `M5 ${fmtPrice(atrOf(r5))}`, "", `M1 ${fmtPrice(atrOf(r1))} · H1 ${fmtPrice(atrOf(rh))}`),
+    rowF("H1 range (" + rh.length + " bars)", edge(rh), "", "last close " + lastClose(rh) + " · " + posIn(rh)),
+    rowF("M5 range (" + r5.length + " bars)", edge(r5), "", "last close " + lastClose(r5) + " · " + posIn(r5)),
+    rowF("M1 range (" + r1.length + " bars)", edge(r1), "", "last close " + lastClose(r1) + " · " + posIn(r1)),
+    rowF("Analysis", "model decides", "", "The app supplies bars only — no trend, slope or momentum verdict is computed.")
   ].join("");
   const preview = $("signalPreviewCall");
-  if (preview) preview.textContent = gate.verdict === "NO TRADE" ? "WAITING" : gate.verdict + " SETUP READY";
+  if (preview && /SETUP READY/.test(preview.textContent || "")) preview.textContent = "WAITING";
+  return;
 }
 
 function updateProps() {
@@ -2415,37 +2445,72 @@ function formatDisplacement(tf, data, direction) {
     `A reading between -${DISPLACEMENT_ATR_MIN} and +${DISPLACEMENT_ATR_MIN} ATR is inside the noise band and does NOT count as against the slope.`
   ].join(" ");
 }
+/* ================= raw OHLC for the model =================
+   The app no longer decides trend. It supplies the evidence — closed bars and
+   pre-computed turning points — and the model makes the call. Everything here
+   is a fact: timestamps, prices, ATR, range edges. No slope, no R², no state. */
+function ohlcRows(tf, limit) {
+  const raw = barsByTf[tf] || [];
+  if (raw.length < 2) return [];
+  const closed = raw.slice(0, -1);                       // never the forming bar
+  const bars = closed.slice(-limit);
+  return bars.map(b => ({ epoch: +b.epoch, open: +b.open, high: +b.high, low: +b.low, close: +b.close }));
+}
+function fmtOhlcBlock(tf, rows) {
+  const label = TF_LABEL[tf] || String(tf);
+  if (!rows.length) return [label + ": no closed bars available."];
+  const atr = atrOf(rows);
+  let hi = -Infinity, lo = Infinity;
+  rows.forEach(b => { if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; });
+  const span = rows[rows.length - 1].epoch - rows[0].epoch;
+  const step = rows.length > 1 ? Math.round(span / (rows.length - 1) / 60) : 0;
+  const p = v => Number(v).toFixed(decimals);
+  const out = [];
+  out.push(`### ${label} — last ${rows.length} CLOSED bars (${step} min apart), oldest first`);
+  out.push(`range: high ${p(hi)} / low ${p(lo)} / ATR(14) ${p(atr)}   (${(rows.length - 1)} close-to-close steps)`);
+  out.push("time | open | high | low | close");
+  rows.forEach((b, idx) => {
+    const t = new Date(b.epoch * 1000).toISOString().slice(5, 16).replace("T", " ");
+    out.push(`${t} | ${p(b.open)} | ${p(b.high)} | ${p(b.low)} | ${p(b.close)}`);
+  });
+  const piv = rawPivots(rows.map((b, i) => ({ ...b, i })), 2);
+  if (piv.length) {
+    const hh = piv.filter(x => x.type === 'H').slice(-5).map(x => p(x.price));
+    const ll = piv.filter(x => x.type === 'L').slice(-5).map(x => p(x.price));
+    out.push(`turning points, oldest first — highs: ${hh.length ? hh.join(", ") : "none"}`);
+    out.push(`turning points, oldest first — lows : ${ll.length ? ll.join(", ") : "none"}`);
+  }
+  return out;
+}
+function buildOhlcContext() {
+  const lines = [];
+  lines.push("## RAW OHLC — evidence for your own analysis");
+  lines.push("These are closed bars only; the forming bar is excluded on purpose. Compute your own structure, swings and levels from them. Nothing below is a judgement — it is data.");
+  fetchTfs().forEach(tf => {
+    const rows = ohlcRows(tf, OHLC_BARS[tf] || 40);
+    lines.push("");
+    lines.push(...fmtOhlcBlock(tf, rows));
+  });
+  return lines.join("\n");
+}
 function buildScalpingUserText(automatic = false) {
   const name = (currentProps && currentProps.display_name) || currentSym || "not specified";
-  const slope = htfSlope();
-  // Five closed bars on BOTH timeframes, normalised by each timeframe's own ATR.
-  const gate = scalpingGate(closedBarsFor(300), closedBarsFor(60), slope);
-  const m5 = gate.htf;
-  const m1 = gate.ltf;
   const live = lastTick ? fmtPrice(lastTick.quote) : "unavailable";
   const status = currentProps && currentProps.is_tradable === false ? "closed" : "open or not supplied";
-  const rawM1 = barsByTf[60] || [];
-  const formingM1 = rawM1.length > 1 ? rawM1[rawM1.length - 1] : null;
-  const closedM1 = closedBarsFor(60);
-  const spread = currentProps && Number(currentProps.spread) || 0;
-  const guard = closedM1.length > 1 && (slope.D === "up" || slope.D === "down")
-    ? knifeGuardAt(closedM1, formingM1, computeTR(closedM1), closedM1.length - 1, slope.D, spread, true)
-    : { active: false, reasons: [], provisional: false };
-  window.__lastScalpMetrics = { slope, m5, m1, guard, gate };
-  window.__lastStruct = { trend: slope, guard, plan: { htf: SLOPE_TF } };
+  const atr5 = atrOf(ohlcRows(300, 40));
+  const atr1 = atrOf(ohlcRows(60, 40));
+  const atrH1 = atrOf(ohlcRows(3600, 24));
+  const p = v => (v > 0 ? "+" : "") + Number(v).toFixed(decimals);
   const scalpCls = classifyInstrument(name, currentProps);
   const lines = [
-    `Setup: Real-market Scalping (${tfSummary("scalping")})`,
+    `Setup: Real-market Scalping (${tfSummary("scalping")}, direction read from H1)`,
     `Instrument: ${name} (${currentSym || "symbol unavailable"}) — ${classLabelText(scalpCls)}`,
     `Quote precision: ${decimals} decimals (all prices you print must use it)`,
     `Broker market status: ${status}`,
     `Live price at check: ${live}`,
     "Check timing: manual request (auto-checks are off). A valid signal is for the next M1 candle open.",
-    `H1 direction state (${SLOPE_LOOKBACK} closed H1 bars, ±${SLOPE_ATR_MIN} ATR, R² >= ${SLOPE_R2_MIN}): ${slope.state} — slope ${fmtSigned(slope.netAtr)} ATR, trend fit R² ${Number(slope.r2 || 0).toFixed(2)}, price at ${Math.round((slope.pos || 0) * 100)}% of the ${SLOPE_LOOKBACK}-bar range (${fmtPrice(slope.lo)} - ${fmtPrice(slope.hi)}). This is the direction; RANGE means take no side.`,
-    `App gate pre-check (slope is supreme): ${gate.verdict} — ${gate.reason}`,
-    formatDisplacement(300, m5, slope.D),
-    formatDisplacement(60, m1, slope.D),
-    `Knife-guard warning (non-binding context): ${guard.active ? guard.reasons.join(", ") + (guard.provisional ? " (forming-bar warning)" : "") : "none"}.`
+    `Volatility for scale: ATR(14) — M5 ${p(atr5)}, M1 ${p(atr1)}, H1 ${p(atrH1)}. Use these to judge whether a move is large or small; do not read them as a direction.`,
+    "The app supplies no trend, slope, momentum or range verdict. Read the bars below and decide for yourself."
   ];
   const notes = $("notes") && $("notes").value.trim();
   if (notes) lines.push(`Trader notes: ${notes}`);
@@ -2633,7 +2698,7 @@ async function analyze(fresh, options = {}) {
     ? new Date(lastTick.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
     : "unknown time";
   const sys = buildSystemPrompt(requestMode, requestSymbol, asOf);
-  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic);
+  const usr = "## TRADER CONTEXT\n" + buildUserText(automatic) + "\n\n" + buildOhlcContext();
   const full = sys + "\n\n" + usr;
 
   const once = async () => {
@@ -2846,7 +2911,20 @@ function renderScalpingSignalReport(obj, meta) {
     const quoteLine = referencePrice === null ? "" : `<div class="entry-bracket-reference">Quote at check: ${esc(fmtPrice(referencePrice))}</div>`;
     html += `<div class="entry-bracket-box ${verdict === "LONG" ? "long" : "short"}"><div class="entry-bracket-label">ENTRY BRACKET</div><div class="entry-bracket-range">${esc(fmtPrice(bracket.low))}–${esc(fmtPrice(bracket.high))}</div>${quoteLine}</div>`;
   }
-  html += `<div class="whyline"><b>Confluence feedback:</b> ${esc(reason)}</div>`;
+  // the model's own structure read — this replaced the app's computed gate
+  const tr = (obj.trend_read && typeof obj.trend_read === "object") ? obj.trend_read : null;
+  if (tr) {
+    const bits = [];
+    if (tr.htf) bits.push(`<div class="model-read-row"><span class="mrk">Trend</span><span class="mrv">${esc(String(tr.htf).slice(0, 300))}</span></div>`);
+    if (tr.break_level !== null && tr.break_level !== undefined && Number.isFinite(Number(tr.break_level)))
+      bits.push(`<div class="model-read-row"><span class="mrk">Structure breaks at</span><span class="mrv">${esc(fmtPrice(Number(tr.break_level)))}</span></div>`);
+    if (tr.summary) bits.push(`<div class="model-read-row"><span class="mrk">Read</span><span class="mrv">${esc(String(tr.summary).slice(0, 200))}</span></div>`);
+    if (obj.structure_notes) bits.push(`<div class="model-read-row"><span class="mrk">Structure</span><span class="mrv">${esc(String(obj.structure_notes).slice(0, 300))}</span></div>`);
+    if (obj.momentum) bits.push(`<div class="model-read-row"><span class="mrk">Momentum</span><span class="mrv">${esc(String(obj.momentum).slice(0, 300))}</span></div>`);
+    if (obj.confidence) bits.push(`<div class="model-read-row"><span class="mrk">Confidence</span><span class="mrv">${esc(String(obj.confidence))}</span></div>`);
+    html += `<div class="model-read"><div class="model-read-head">Model's structure read</div>${bits.join("")}</div>`;
+  }
+  html += `<div class="whyline"><b>Reason:</b> ${esc(reason)}</div>`;
   html += `<div class="hint" style="margin-top:12px">Entry bracket is a reference zone. Execution and risk management remain with the trader.</div>`;
   R.innerHTML = html;
 }
