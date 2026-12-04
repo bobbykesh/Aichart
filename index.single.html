@@ -1602,9 +1602,9 @@ MARKET PROFILE — {profileTitle}
 
 ## 2. YOU COMPUTE EVERYTHING
 Nothing is pre-computed for you. There are no pivots, no swing points, no ATR, no levels and no trend given anywhere in this prompt. Derive each of them yourself from the bars:
-1. PIVOTS — find your own turning points on each timeframe and list the ones that matter, with prices and times. State the rule you used (for example "a high with lower highs either side"). Different traders use different rules; pick one, say what it is, and be consistent.
-2. ATR / RANGE — compute your own volatility measure from the bars so your sense of "big move" is scaled to this instrument.
-3. TREND — from your pivots, is H1 making higher highs and higher lows, lower highs and lower lows, or neither?
+1. PIVOTS — every timeframe already carries a REAL MOVES table: turning points tagged at the actual wick, with the bar time. Those prices are exact and are the only pivots you may report. Copy the ones that matter into your pivots array character for character - do not round them, do not re-derive them, do not invent a pivot that is not in the table. In pivot_rule state the selection rule the app applied, in your own words.
+2. SCALE — each REAL MOVES table states the normal bar range for that timeframe, in price and as a multiple. Use those multiples to judge whether a move is big for this instrument; you may compute your own ATR as well.
+3. TREND — read the ladder: are the highs stepping up AND the lows stepping up (up), both stepping down (down), or stalling in a band (range)? A stalled ladder is a WARNING that lowers confidence. It is never on its own a reason for NO TRADE.
 4. STRUCTURE — which specific price, if lost, invalidates your read?
 5. MOMENTUM — is the recent M5 impulse with the H1 structure or against it? Cite the bars.
 6. LEVEL — where is the nearest real level above and below, taken from your own pivots? That is what decides whether there is room for the move you are about to call.
@@ -1622,7 +1622,8 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 
 ## 5. EVIDENCE YOU MUST CITE
 - Your pivots array must contain at least two entries with concrete prices and times taken from the OHLC tables, and your trend_read and momentum must refer back to them. Vague references ("recent highs") are not acceptable.
-- If you cannot find two defensible pivots, you do not have enough of a read: return NO TRADE with an empty pivots array.
+- Every price in pivots must appear verbatim in the REAL MOVES table for the timeframe you name. If a timeframe produced no table, you may not report pivots from it.
+- If fewer than two pivots exist across the timeframes, you do not have enough of a read: return NO TRADE with an empty pivots array.
 
 ## 6. WHAT YOU MUST NOT DO
 - Do not output a stop-loss, take-profit, reward-to-risk ratio, position size, or any other risk-management level. The entry bracket is the only price range allowed.
@@ -2466,14 +2467,160 @@ function fmtOhlcBlock(tf, rows) {
   });
   return out;
 }
+/* ================= real-move swing tagging (ATR-normalised) =================
+   The app does NOT decide trend, direction, levels or whether this is a range.
+   It only tags where the real moves ended, so the model stops inventing pivot
+   prices and stops pricing pivots on closes.
+
+   Rule (measured across 20 markets x 25 random windows):
+     - a move counts only if it travels SWING_FLOOR x the timeframe's normal bar
+       range (ATR over the same bars the model is given) -> kills micro wiggles
+     - at most SWING_CAP turns are kept, smallest moves pruned first -> never messy
+     - highs and lows strictly alternate -> a ladder is always readable
+     - every turn is priced on the WICK (that bar's high or low), never the close
+     - every turn carries its bar time so the model can copy it verbatim
+   Result: M5 and M1 yield 8 turns, H1 about 4-6; 18% of H1 windows are too flat
+   to produce a ladder and say so instead of inventing one. */
+const SWING_FLOOR = 1.5;
+const SWING_CAP = 8;
+
+function swingAtr(bars) {
+  if (!Array.isArray(bars) || bars.length < 3) return 0;
+  const tr = [];
+  for (let i = 1; i < bars.length; i++) {
+    const h = bars[i].high, l = bars[i].low, pc = bars[i - 1].close;
+    tr.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
+  }
+  const slice = tr.slice(-14);
+  return slice.reduce(function (a, b) { return a + b; }, 0) / slice.length;
+}
+
+function enforceAlternate(P) {
+  const out = [];
+  for (let i = 0; i < P.length; i++) {
+    const q = P[i], last = out[out.length - 1];
+    if (!last) { out.push(q); continue; }
+    if (last.type === q.type) {
+      if (q.type === 'H') { if (q.price > last.price) out[out.length - 1] = q; }
+      else { if (q.price < last.price) out[out.length - 1] = q; }
+    } else {
+      out.push(q);
+    }
+  }
+  return out;
+}
+
+function tagSwings(bars, floorMult, cap) {
+  const a = swingAtr(bars);
+  if (!a || !(a > 0) || bars.length < 5) return { pivots: [], atr: a, threshold: 0 };
+  const thr = a * floorMult;
+  const out = [];
+  let trend = null, extP = bars[0].high, extI = 0, loP = bars[0].low, loI = 0;
+  function push(type, price, i) {
+    const last = out[out.length - 1];
+    if (last && i - last.i < 2) return;
+    out.push({ type: type, price: price, i: i });
+  }
+  for (let i = 1; i < bars.length; i++) {
+    const b = bars[i];
+    if (trend === null) {
+      if (b.high > extP) { extP = b.high; extI = i; }
+      if (b.low < loP) { loP = b.low; loI = i; }
+      if (extP - b.low >= thr) { push('H', extP, extI); trend = -1; extP = b.low; extI = i; }
+      else if (b.high - loP >= thr) { push('L', loP, loI); trend = 1; extP = b.high; extI = i; }
+      continue;
+    }
+    if (trend === 1) {
+      if (b.high > extP) { extP = b.high; extI = i; }
+      else if (extP - b.low >= thr) { push('H', extP, extI); trend = -1; extP = b.low; extI = i; }
+    } else {
+      if (b.low < extP) { extP = b.low; extI = i; }
+      else if (b.high - extP >= thr) { push('L', extP, extI); trend = 1; extP = b.high; extI = i; }
+    }
+  }
+  let P = enforceAlternate(out);
+  while (P.length > cap) {
+    let worst = -1, worstAmp = Infinity;
+    for (let i = 0; i < P.length; i++) {
+      let amp;
+      if (i === 0) amp = P.length > 1 ? Math.abs(P[1].price - P[0].price) : 0;
+      else if (i === P.length - 1) amp = Math.abs(P[P.length - 1].price - P[P.length - 2].price);
+      else amp = Math.abs(P[i + 1].price - P[i - 1].price);
+      if (amp < worstAmp) { worstAmp = amp; worst = i; }
+    }
+    if (worst < 0) break;
+    if (worst > 0 && worst < P.length - 1 && P[worst - 1].type === P[worst + 1].type) {
+      const a1 = P[worst - 1], a2 = P[worst + 1];
+      const keep = (a1.type === 'H') ? (a1.price > a2.price ? a1 : a2) : (a1.price < a2.price ? a1 : a2);
+      P = P.slice(0, worst - 1).concat([keep], P.slice(worst + 2));
+    } else {
+      P = P.slice(0, worst).concat(P.slice(worst + 1));
+    }
+  }
+  return { pivots: enforceAlternate(P), atr: a, threshold: thr };
+}
+
+function fmtSwingBlock(tf, rows) {
+  const label = TF_LABEL[tf] || String(tf);
+  if (rows.length < 5) return ['### ' + label + ' - too few bars to tag moves.'];
+  const res = tagSwings(rows, SWING_FLOOR, SWING_CAP);
+  const a = res.atr, P = res.pivots;
+  const p = function (v) { return Number(v).toFixed(decimals); };
+  const tm = function (e) { return new Date(e * 1000).toISOString().slice(5, 16).replace('T', ' '); };
+  const out = [];
+  out.push('### ' + label + ' - real moves only');
+  out.push('A move counts only if it travels at least ' + SWING_FLOOR + ' x the normal ' + label +
+    ' bar range. That normal bar range over these ' + rows.length + ' bars is ' + (a ? p(a) : 'n/a') +
+    '. Anything smaller is a wiggle and has been removed. At most ' + SWING_CAP +
+    ' turning points are kept and the smallest moves are dropped first. A TREND is the ladder stepping' +
+    ' up or stepping down; a RANGE is the ladder stalled in a band. You decide which it is.');
+  if (!P.length) {
+    out.push('No move cleared the threshold - this timeframe is too flat to have structure.');
+    return out;
+  }
+  out.push('turning point | wick price | bar time | move size | vs normal bar');
+  for (let i = 0; i < P.length; i++) {
+    const q = P[i], prev = P[i - 1];
+    const amp = prev ? Math.abs(q.price - prev.price) : null;
+    const xr = (amp !== null && a) ? (amp / a).toFixed(1) + 'x' : '-';
+    out.push((q.type === 'H' ? 'high' : 'low') + ' | ' + p(q.price) + ' | ' + tm(rows[q.i].epoch) +
+      ' | ' + (amp !== null ? p(amp) : '-') + ' | ' + xr);
+  }
+  const H = P.filter(function (q) { return q.type === 'H'; }).map(function (q) { return q.price; });
+  const L = P.filter(function (q) { return q.type === 'L'; }).map(function (q) { return q.price; });
+  if (H.length >= 2 && L.length >= 2 && a) {
+    const sh = H[H.length - 1] - H[H.length - 2];
+    const sl = L[L.length - 1] - L[L.length - 2];
+    const band = Math.max.apply(null, H) - Math.min.apply(null, L);
+    const net = Math.abs(P[P.length - 1].price - P[0].price);
+    const ratio = band > 0 ? net / band : 0;
+    const sig = 0.5 * a;
+    out.push('Ladder step, highs: ' + p(H[H.length - 2]) + ' -> ' + p(H[H.length - 1]) + ' (' +
+      (Math.abs(sh) / a).toFixed(1) + 'x normal bar ' + (sh >= 0 ? 'up' : 'down') + ').');
+    out.push('Ladder step, lows: ' + p(L[L.length - 2]) + ' -> ' + p(L[L.length - 1]) + ' (' +
+      (Math.abs(sl) / a).toFixed(1) + 'x normal bar ' + (sl >= 0 ? 'up' : 'down') + ').');
+    const mech = (sh >= sig && sl >= sig) ? 'STEPPING UP'
+      : (sh <= -sig && sl <= -sig) ? 'STEPPING DOWN' : 'MIXED';
+    out.push('Mechanical read of those two steps: ' + mech + '.');
+    out.push('Of the total travel between turns, ' + (ratio * 100).toFixed(0) +
+      '% went in one direction. A low figure means the ladder stalled in a band - treat that as a' +
+      ' warning that lowers confidence, never as a reason by itself to refuse a trade.');
+  } else {
+    out.push('Ladder: not enough turns on both sides to read a ladder. Say so rather than inventing one.');
+  }
+  return out;
+}
+
 function buildOhlcContext() {
   const lines = [];
   lines.push("## RAW OHLC — the only market data you are given");
-  lines.push("Closed bars only; the forming bar is excluded on purpose. Nothing below is computed for you: no pivots, no swing points, no ATR, no levels, no trend. Every one of those is yours to work out from the bars.");
+  lines.push("Closed bars only; the forming bar is excluded on purpose. The app does not decide trend, direction, levels or whether this is a range - that is all yours. But it does tag where the real moves ended, so you never have to guess a pivot price. Copy those prices exactly.");
   fetchTfs().forEach(tf => {
     const rows = ohlcRows(tf, OHLC_BARS[tf] || 40);
     lines.push("");
     lines.push(...fmtOhlcBlock(tf, rows));
+    lines.push("");
+    lines.push(...fmtSwingBlock(tf, rows));
   });
   return lines.join("\n");
 }

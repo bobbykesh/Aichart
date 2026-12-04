@@ -44,9 +44,9 @@ MARKET PROFILE — {profileTitle}
 
 ## 2. YOU COMPUTE EVERYTHING
 Nothing is pre-computed for you. There are no pivots, no swing points, no ATR, no levels and no trend given anywhere in this prompt. Derive each of them yourself from the bars:
-1. PIVOTS — find your own turning points on each timeframe and list the ones that matter, with prices and times. State the rule you used (for example "a high with lower highs either side"). Different traders use different rules; pick one, say what it is, and be consistent.
-2. ATR / RANGE — compute your own volatility measure from the bars so your sense of "big move" is scaled to this instrument.
-3. TREND — from your pivots, is H1 making higher highs and higher lows, lower highs and lower lows, or neither?
+1. PIVOTS — every timeframe already carries a REAL MOVES table: turning points tagged at the actual wick, with the bar time. Those prices are exact and are the only pivots you may report. Copy the ones that matter into your pivots array character for character - do not round them, do not re-derive them, do not invent a pivot that is not in the table. In pivot_rule state the selection rule the app applied, in your own words.
+2. SCALE — each REAL MOVES table states the normal bar range for that timeframe, in price and as a multiple. Use those multiples to judge whether a move is big for this instrument; you may compute your own ATR as well.
+3. TREND — read the ladder: are the highs stepping up AND the lows stepping up (up), both stepping down (down), or stalling in a band (range)? A stalled ladder is a WARNING that lowers confidence. It is never on its own a reason for NO TRADE.
 4. STRUCTURE — which specific price, if lost, invalidates your read?
 5. MOMENTUM — is the recent M5 impulse with the H1 structure or against it? Cite the bars.
 6. LEVEL — where is the nearest real level above and below, taken from your own pivots? That is what decides whether there is room for the move you are about to call.
@@ -64,7 +64,8 @@ Return NO TRADE when the H1 structure is unclear, when the M5 is chopping agains
 
 ## 5. EVIDENCE YOU MUST CITE
 - Your pivots array must contain at least two entries with concrete prices and times taken from the OHLC tables, and your trend_read and momentum must refer back to them. Vague references ("recent highs") are not acceptable.
-- If you cannot find two defensible pivots, you do not have enough of a read: return NO TRADE with an empty pivots array.
+- Every price in pivots must appear verbatim in the REAL MOVES table for the timeframe you name. If a timeframe produced no table, you may not report pivots from it.
+- If fewer than two pivots exist across the timeframes, you do not have enough of a read: return NO TRADE with an empty pivots array.
 
 ## 6. WHAT YOU MUST NOT DO
 - Do not output a stop-loss, take-profit, reward-to-risk ratio, position size, or any other risk-management level. The entry bracket is the only price range allowed.
@@ -475,43 +476,3 @@ function groupOf(s) {
   const m = classMeta(assetClassOf(s));
   return m ? m.group : "";
 }
-function buildMarketSelect() {
-  const sel = $("inst");
-  if (!sel) return;
-  const listed = activeSymbols.filter(isListedInstrument);
-  sel.innerHTML = "";
-  if (!listed.length) {
-    const empty = document.createElement("option");
-    empty.value = "";
-    empty.textContent = "No markets available";
-    empty.disabled = true;
-    empty.selected = true;
-    sel.appendChild(empty);
-    derivStatus("No real markets returned by the feed");
-    return;
-  }
-  // one optgroup per asset class, in a fixed order, sorted by display name
-  ASSET_ORDER.forEach(key => {
-    const meta = ASSET_CLASSES[key];
-    const rows = listed
-      .filter(s => assetClassOf(s) === key)
-      .sort((a, b) => String(a.display_name || a.symbol).localeCompare(String(b.display_name || b.symbol)));
-    if (!rows.length) return;
-    const og = document.createElement("optgroup");
-    og.label = `${meta.group} (${rows.length})`;
-    rows.forEach(s => {
-      const o = document.createElement("option");
-      o.value = s.symbol;
-      o.textContent = (s.display_name || s.symbol) + " (" + s.symbol + ")";
-      og.appendChild(o);
-    });
-    sel.appendChild(og);
-  });
-  const prev = currentSym;
-  const defaultPair = listed.find(s => /frxEURUSD/i.test(s.symbol || "") || /EUR\s*\/\s*USD/i.test(s.display_name || "")) || listed[0];
-  const pick = listed.some(s => s.symbol === prev) ? prev : defaultPair.symbol;
-  if (pick) { sel.value = pick; subscribeInstrument(pick); }
-}
-/* The open/closed flag lives on active_symbols, not on the tick stream, so it
-   is re-read periodically. Cheap, and it means the block lifts on its own the
-   moment the market reopens — nothing to press. */

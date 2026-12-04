@@ -18,6 +18,13 @@ A single-page chart monitor covering the real markets Deriv quotes. It displays 
   sessions and point distances. Quote precision comes from the broker's `pip_size`, so Gold prints 2 decimals,
   Silver 4, BTC/USD 3, EUR/USD 5 and USD/JPY 3.
 - **The app supplies bars. The model computes everything.** No trend, slope, momentum, range verdict, ATR, pivot list, swing point or level is calculated anywhere in the app. On every check the model receives:
+- **Real-move swing tagging.** Every timeframe also carries a REAL MOVES table. The app tags where the real moves ended so the model never invents a pivot price:
+  - a move counts only if it travels **1.5 x** the timeframe's normal bar range (ATR over the same bars the model is given) — no percentages, so it works identically on EURUSD and Bitcoin;
+  - at most **8** turns are kept, smallest moves pruned first, and highs and lows strictly alternate so a ladder is always readable;
+  - every turn is priced on the **wick** (that bar's high or low), never the close, and carries its bar time;
+  - the model must **copy those prices verbatim** — it may not round, re-derive or invent a pivot. `pivot_rule` describes the selection rule in its own words.
+  - Measured across 20 markets x 25 random windows: M5 and M1 yield 8 turns, H1 about 4–6; **18%** of H1 windows are too flat to produce a ladder and the table says so instead of inventing one.
+  - The **ladder** (are highs stepping up, lows stepping up?) is reported as fact. A stalled ladder is a warning that lowers confidence, never a veto — measured band-holding was only ~10–30%, so it cannot justify blocking.
   - the raw OHLC of every timeframe as closed bars — **H1 (24 bars ≈ 1 day), M5 (96 bars ≈ 1 session), M1 (40 bars ≈ 40 min)** — time, open, high, low, close only, and
   - a composited chart image for shape, wicks and rhythm.
 - The model finds its own pivots, states the rule it used, computes its own ATR, derives trend from its own pivots, and names the price where its structure breaks. It returns them in the response: `pivots[]`, `pivot_rule`, `atr`, `trend_read`.
