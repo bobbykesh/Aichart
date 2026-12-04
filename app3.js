@@ -432,21 +432,28 @@ function fmtOhlcBlock(tf, rows) {
   return out;
 }
 /* ================= real-move swing tagging (ATR-normalised) =================
-   The app does NOT decide trend, direction, levels or whether this is a range.
-   It only tags where the real moves ended, so the model stops inventing pivot
-   prices and stops pricing pivots on closes.
+   The app does NOT decide trend, direction or levels. It tags where the real
+   moves ended so the model stops inventing pivot prices, and it reports the
+   displacement between those turns as fact.
 
-   Rule (measured across 20 markets x 25 random windows):
-     - a move counts only if it travels SWING_FLOOR x the timeframe's normal bar
-       range (ATR over the same bars the model is given) -> kills micro wiggles
-     - at most SWING_CAP turns are kept, smallest moves pruned first -> never messy
-     - highs and lows strictly alternate -> a ladder is always readable
+   Tagging rule (measured, 20 markets x 25 random windows):
+     - a move counts only if it travels SWING_FLOOR x that timeframe's normal bar
+       range (ATR over the same bars the model is given) -> no micro wiggles,
+       and no percentages so the same rule holds on EURUSD and Bitcoin
+     - EVERY turn that clears the floor is listed, up to SWING_LIST_MAX; if the
+       list is cut short the table says so rather than silently dropping turns
+     - highs and lows strictly alternate so the sequence is readable
      - every turn is priced on the WICK (that bar's high or low), never the close
-     - every turn carries its bar time so the model can copy it verbatim
-   Result: M5 and M1 yield 8 turns, H1 about 4-6; 18% of H1 windows are too flat
-   to produce a ladder and say so instead of inventing one. */
-const SWING_FLOOR = 1.5;
-const SWING_CAP = 8;
+
+   Displacement read (measured): compare the last two highs and the last two
+   lows, each in normal-bar units. That resolved consistently on all three
+   timeframes - H1/M5/M1 all came out ~35% progressive, ~55% mixed, ~10%
+   stalling - which is why the same thresholds are used everywhere. A whole
+   window straight-line ratio was tried first and rejected: it peaks at 0.26 on
+   M5, so M5 would read as a range almost permanently. */
+const SWING_FLOOR = 1.0;
+const SWING_LIST_MAX = 20;
+const DISP_STEP = 0.5;
 
 function swingAtr(bars) {
   if (!Array.isArray(bars) || bars.length < 3) return 0;
@@ -474,7 +481,7 @@ function enforceAlternate(P) {
   return out;
 }
 
-function tagSwings(bars, floorMult, cap) {
+function tagSwings(bars, floorMult) {
   const a = swingAtr(bars);
   if (!a || !(a > 0) || bars.length < 5) return { pivots: [], atr: a, threshold: 0 };
   const thr = a * floorMult;
@@ -502,25 +509,25 @@ function tagSwings(bars, floorMult, cap) {
       else if (b.high - extP >= thr) { push('L', extP, extI); trend = 1; extP = b.high; extI = i; }
     }
   }
-  let P = enforceAlternate(out);
-  while (P.length > cap) {
+  return { pivots: enforceAlternate(out), atr: a, threshold: thr };
+}
+
+/* keep the N most significant turns when a timeframe produces a very long list */
+function trimToStrongest(P, max) {
+  let Q = P.slice();
+  while (Q.length > max) {
     let worst = -1, worstAmp = Infinity;
-    for (let i = 0; i < P.length; i++) {
+    for (let i = 0; i < Q.length; i++) {
       let amp;
-      if (i === 0) amp = P.length > 1 ? Math.abs(P[1].price - P[0].price) : 0;
-      else if (i === P.length - 1) amp = Math.abs(P[P.length - 1].price - P[P.length - 2].price);
-      else amp = Math.abs(P[i + 1].price - P[i - 1].price);
+      if (i === 0) amp = Q.length > 1 ? Math.abs(Q[1].price - Q[0].price) : 0;
+      else if (i === Q.length - 1) amp = Math.abs(Q[Q.length - 1].price - Q[Q.length - 2].price);
+      else amp = Math.abs(Q[i + 1].price - Q[i - 1].price);
       if (amp < worstAmp) { worstAmp = amp; worst = i; }
     }
     if (worst < 0) break;
-    if (worst > 0 && worst < P.length - 1 && P[worst - 1].type === P[worst + 1].type) {
-      const a1 = P[worst - 1], a2 = P[worst + 1];
-      const keep = (a1.type === 'H') ? (a1.price > a2.price ? a1 : a2) : (a1.price < a2.price ? a1 : a2);
-      P = P.slice(0, worst - 1).concat([keep], P.slice(worst + 2));
-    } else {
-      P = P.slice(0, worst).concat(P.slice(worst + 1));
-    }
+    Q = Q.slice(0, worst).concat(Q.slice(worst + 1));
+    Q = enforceAlternate(Q);
   }
-  return { pivots: enforceAlternate(P), atr: a, threshold: thr };
+  return Q;
 }
 

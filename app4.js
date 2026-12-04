@@ -1,22 +1,26 @@
 function fmtSwingBlock(tf, rows) {
   const label = TF_LABEL[tf] || String(tf);
   if (rows.length < 5) return ['### ' + label + ' - too few bars to tag moves.'];
-  const res = tagSwings(rows, SWING_FLOOR, SWING_CAP);
-  const a = res.atr, P = res.pivots;
+  const res = tagSwings(rows, SWING_FLOOR);
+  const a = res.atr;
+  const all = res.pivots;
+  const P = trimToStrongest(all, SWING_LIST_MAX);
   const p = function (v) { return Number(v).toFixed(decimals); };
   const tm = function (e) { return new Date(e * 1000).toISOString().slice(5, 16).replace('T', ' '); };
   const out = [];
-  out.push('### ' + label + ' - real moves only');
-  out.push('A move counts only if it travels at least ' + SWING_FLOOR + ' x the normal ' + label +
-    ' bar range. That normal bar range over these ' + rows.length + ' bars is ' + (a ? p(a) : 'n/a') +
-    '. Anything smaller is a wiggle and has been removed. At most ' + SWING_CAP +
-    ' turning points are kept and the smallest moves are dropped first. A TREND is the ladder stepping' +
-    ' up or stepping down; a RANGE is the ladder stalled in a band. You decide which it is.');
-  if (!P.length) {
+  out.push('### ' + label + ' - turning points and displacement');
+  out.push('A turn is listed only if the move into it travelled at least ' + SWING_FLOOR +
+    ' x the normal ' + label + ' bar range, which is ' + (a ? p(a) : 'n/a') + ' over these ' +
+    rows.length + ' bars. Smaller wiggles are not listed. Every price is the bar\'s actual wick.');
+  if (!all.length) {
     out.push('No move cleared the threshold - this timeframe is too flat to have structure.');
     return out;
   }
-  out.push('turning point | wick price | bar time | move size | vs normal bar');
+  if (P.length < all.length) {
+    out.push('This window produced ' + all.length + ' qualifying turns; the ' + P.length +
+      ' most significant are listed below and the rest were dropped for length.');
+  }
+  out.push('turning point | wick price | bar time | move into it | vs normal bar');
   for (let i = 0; i < P.length; i++) {
     const q = P[i], prev = P[i - 1];
     const amp = prev ? Math.abs(q.price - prev.price) : null;
@@ -24,28 +28,48 @@ function fmtSwingBlock(tf, rows) {
     out.push((q.type === 'H' ? 'high' : 'low') + ' | ' + p(q.price) + ' | ' + tm(rows[q.i].epoch) +
       ' | ' + (amp !== null ? p(amp) : '-') + ' | ' + xr);
   }
+  /* Displacement is the DIRECTION authority and lives on H1 ONLY.
+     Shorter timeframes keep their turning-point tables for timing, but they
+     never carry a direction read - nothing below H1 may set or reverse it. */
+  if (tf !== 3600) return out;
   const H = P.filter(function (q) { return q.type === 'H'; }).map(function (q) { return q.price; });
   const L = P.filter(function (q) { return q.type === 'L'; }).map(function (q) { return q.price; });
+  const netBars = a ? (rows[rows.length - 1].close - rows[0].close) / a : 0;
+  let mech = 'NO LADDER', direction = 'NONE';
   if (H.length >= 2 && L.length >= 2 && a) {
-    const sh = H[H.length - 1] - H[H.length - 2];
-    const sl = L[L.length - 1] - L[L.length - 2];
-    const band = Math.max.apply(null, H) - Math.min.apply(null, L);
-    const net = Math.abs(P[P.length - 1].price - P[0].price);
-    const ratio = band > 0 ? net / band : 0;
-    const sig = 0.5 * a;
-    out.push('Ladder step, highs: ' + p(H[H.length - 2]) + ' -> ' + p(H[H.length - 1]) + ' (' +
-      (Math.abs(sh) / a).toFixed(1) + 'x normal bar ' + (sh >= 0 ? 'up' : 'down') + ').');
-    out.push('Ladder step, lows: ' + p(L[L.length - 2]) + ' -> ' + p(L[L.length - 1]) + ' (' +
-      (Math.abs(sl) / a).toFixed(1) + 'x normal bar ' + (sl >= 0 ? 'up' : 'down') + ').');
-    const mech = (sh >= sig && sl >= sig) ? 'STEPPING UP'
-      : (sh <= -sig && sl <= -sig) ? 'STEPPING DOWN' : 'MIXED';
-    out.push('Mechanical read of those two steps: ' + mech + '.');
-    out.push('Of the total travel between turns, ' + (ratio * 100).toFixed(0) +
-      '% went in one direction. A low figure means the ladder stalled in a band - treat that as a' +
-      ' warning that lowers confidence, never as a reason by itself to refuse a trade.');
+    const sh = (H[H.length - 1] - H[H.length - 2]) / a;
+    const sl = (L[L.length - 1] - L[L.length - 2]) / a;
+    out.push('--- H1 DISPLACEMENT (this alone sets direction) ---');
+    out.push('High step: ' + p(H[H.length - 2]) + ' -> ' + p(H[H.length - 1]) + ' (' +
+      (sh >= 0 ? '+' : '') + sh.toFixed(1) + ' normal bars). Low step: ' + p(L[L.length - 2]) + ' -> ' +
+      p(L[L.length - 1]) + ' (' + (sl >= 0 ? '+' : '') + sl.toFixed(1) + ' normal bars).');
+    if (sh >= DISP_STEP && sl >= DISP_STEP) mech = 'PROGRESSIVE UP';
+    else if (sh <= -DISP_STEP && sl <= -DISP_STEP) mech = 'PROGRESSIVE DOWN';
+    else if (Math.abs(sh) < DISP_STEP && Math.abs(sl) < DISP_STEP) mech = 'STALLING';
+    else mech = 'MIXED';
+    out.push('Displacement read: ' + mech + '.');
   } else {
-    out.push('Ladder: not enough turns on both sides to read a ladder. Say so rather than inventing one.');
+    out.push('--- H1 DISPLACEMENT (this alone sets direction) ---');
+    out.push('The H1 window did not produce a high ladder and a low ladder to compare.');
   }
+  if (mech === 'PROGRESSIVE UP') direction = 'UP';
+  else if (mech === 'PROGRESSIVE DOWN') direction = 'DOWN';
+  else {
+    out.push('Fallback, because the ladder alone is not decisive: over these ' + rows.length +
+      ' H1 bars price closed ' + (netBars >= 0 ? '+' : '') + netBars.toFixed(1) + ' normal bars net.');
+    if (netBars >= 1.0) direction = 'UP (lean)';
+    else if (netBars <= -1.0) direction = 'DOWN (lean)';
+    else direction = 'NONE';
+  }
+  out.push('H1 DIRECTION: ' + direction + '.');
+  if (direction === 'NONE') {
+    out.push('With no H1 direction there is no trade in either direction.');
+  } else if (direction.indexOf('lean') >= 0) {
+    out.push('A lean is a real but weaker direction: you may trade with it, at reduced confidence.');
+  } else {
+    out.push('A clean displacement read is the strongest direction this system produces.');
+  }
+  out.push('Direction is H1 and nothing else. M5 and M1 may only time an entry inside it or refuse it - they can never set it, soften it or reverse it.');
   return out;
 }
 

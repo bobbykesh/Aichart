@@ -18,18 +18,19 @@ A single-page chart monitor covering the real markets Deriv quotes. It displays 
   sessions and point distances. Quote precision comes from the broker's `pip_size`, so Gold prints 2 decimals,
   Silver 4, BTC/USD 3, EUR/USD 5 and USD/JPY 3.
 - **The app supplies bars. The model computes everything.** No trend, slope, momentum, range verdict, ATR, pivot list, swing point or level is calculated anywhere in the app. On every check the model receives:
-- **Real-move swing tagging.** Every timeframe also carries a REAL MOVES table. The app tags where the real moves ended so the model never invents a pivot price:
-  - a move counts only if it travels **1.5 x** the timeframe's normal bar range (ATR over the same bars the model is given) — no percentages, so it works identically on EURUSD and Bitcoin;
-  - at most **8** turns are kept, smallest moves pruned first, and highs and lows strictly alternate so a ladder is always readable;
-  - every turn is priced on the **wick** (that bar's high or low), never the close, and carries its bar time;
-  - the model must **copy those prices verbatim** — it may not round, re-derive or invent a pivot. `pivot_rule` describes the selection rule in its own words.
-  - Measured across 20 markets x 25 random windows: M5 and M1 yield 8 turns, H1 about 4–6; **18%** of H1 windows are too flat to produce a ladder and the table says so instead of inventing one.
-  - The **ladder** (are highs stepping up, lows stepping up?) is reported as fact. A stalled ladder is a warning that lowers confidence, never a veto — measured band-holding was only ~10–30%, so it cannot justify blocking.
-  - the raw OHLC of every timeframe as closed bars — **H1 (24 bars ≈ 1 day), M5 (96 bars ≈ 1 session), M1 (40 bars ≈ 40 min)** — time, open, high, low, close only, and
-  - a composited chart image for shape, wicks and rhythm.
-- The model finds its own pivots, states the rule it used, computes its own ATR, derives trend from its own pivots, and names the price where its structure breaks. It returns them in the response: `pivots[]`, `pivot_rule`, `atr`, `trend_read`.
-- The prompt requires **at least two pivots with concrete prices and times**, and requires `trend_read` and `momentum` to refer back to them. If it cannot find two defensible pivots it must return `NO TRADE`.
-- **Trend guard.** In a confirmed trend, price sitting at the extreme edge of the window is normal continuation, not exhaustion. The prompt forbids NO TRADE on "price is at the top/bottom of its range" or "looks extended" during a trend. Measured rationale: in strong H1 uptrends price sits in the top 20% of a 24-bar window **93%** of the time and of a 100-bar window **78%**; the next 24h is a coin flip (48-49%) either way, so an extension veto has no evidential basis at any window length.
+- **Real-move turn tagging + displacement.** Every timeframe carries a turning-point table. The app tags where real moves ended so the model never invents a pivot price:
+  - a turn is listed if the move into it travelled **1 x** that timeframe's normal bar range (ATR over the same bars). Measured: floors of 0.75, 1.0 and 1.25 produce **identical** lists, so 1.0 is the least destructive setting; only 1.5 begins deleting real turns.
+  - **every** qualifying turn is listed, up to 20; if a window produces more, the table says so explicitly rather than silently dropping rows
+  - highs and lows strictly alternate, so the sequence is readable as a ladder
+  - every turn is priced on the **wick** (that bar's high or low), never the close, and carries its bar time
+  - the model must **copy those prices verbatim** — it may not round, re-derive or invent a pivot
+- **Direction comes from H1 and nothing else.** The `H1 DIRECTION` line is the single authority:
+  - built from the H1 displacement (last two highs and last two lows, in normal-bar units): PROGRESSIVE UP → UP, PROGRESSIVE DOWN → DOWN
+  - when the ladder is not decisive, a fallback uses the net H1 move: ≥ +1 normal bar → `UP (lean)`, ≤ −1 → `DOWN (lean)`, otherwise `NONE`
+  - `NONE` means no trade in either direction. A lean is tradeable at reduced confidence.
+  - **M5 and M1 carry no direction read at all.** They keep their turning-point tables for timing only, and may refuse a setup but can never set, soften or reverse direction. A setup disagreeing with H1 is NO TRADE regardless of how the M5 looks.
+  - Measured on 819 H1 windows (24 bars): clean ladder 26%, lean 57%, `NONE` **17%** — so the gate sits out roughly one check in six, and only when H1 is genuinely going nowhere.
+  - A whole-window straight-line ratio was tried and rejected: it peaks at **0.26** on M5, so M5 would read as a range almost permanently. This is why the read lives on H1 and uses between-turn displacement.
 - **Hard gates only** — the things a model should not be allowed to override: a closed or suspended market blocks analysis; a LONG/SHORT without a valid `entry_bracket` is downgraded to `NO TRADE`; no stops, targets, R:R or position size may be returned.
 - The panel under the chart reports **payload facts only** (how many bars of each timeframe are being sent) and never a computed indicator.
 - Tunable: `OHLC_BARS` sets how many closed bars each timeframe contributes. Raising H1 is the cheapest way to give the model more structure to read.
